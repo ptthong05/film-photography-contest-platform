@@ -3,7 +3,7 @@
 ## 1. Nhóm Use Case: Quản trị hệ thống (Administrator)
 - **UC-A1:** Quản lý tài khoản (Khóa/Mở khóa tài khoản có dấu hiệu gian lận).
 - **UC-A2:** Quản lý Master Data (Thêm các loại Film Stock mới, Hãng máy ảnh mới vào cơ sở dữ liệu để Thí sinh chọn khi nộp bài).
-- **UC-A3:** Xem log hệ thống và giám sát băng thông Cloud Storage.
+- **UC-A3:** Xem nhật ký hoạt động (Activity Logs), cấu hình hệ thống và thống kê tổng quan.
 
 ## 2. Nhóm Use Case: Tổ chức giải (Contest Organizer)
 - **UC-O1:** Tạo một cuộc thi nhiếp ảnh phim mới từ đầu.
@@ -18,8 +18,8 @@
 - **UC-J3:** Kéo thanh trượt để chấm điểm cho từng tiêu chí và lưu Nhận xét (Comment) cho thí sinh.
 
 ## 4. Nhóm Use Case: Dự thi (Participant)
-- **UC-P1:** Đăng ký tài khoản và thiết lập "Túi đồ nghề" (Gear) gồm các loại máy và ống kính đang sở hữu.
+- **UC-P1:** Đăng ký tài khoản, cập nhật hồ sơ cá nhân và quản lý cuộn phim (Film Roll) / khung hình (Frame).
 - **UC-P2:** Đăng ký tham gia một cuộc thi.
-- **UC-P3:** Upload ảnh scan, chọn nhanh máy ảnh/ống kính từ "Túi đồ nghề" và nhập thông số lab tráng rửa.
+- **UC-P3:** Upload ảnh scan (hoặc chọn từ cuộn phim), khai báo thông số kỹ thuật phim và lab tráng rửa.
 - **UC-P4:** Xem trạng thái duyệt bài thi (Đang chờ, Đã duyệt, Bị loại do sai format).
-- **UC-P5:** Xem chứng nhận/giải thưởng trên trang Profile cá nhân sau khi cuộc thi kết thúc.
+- **UC-P5:** Xem điểm số, giải thưởng và nhận xét của giám khảo sau khi cuộc thi công bố kết quả.

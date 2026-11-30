@@ -9,7 +9,7 @@ Tài liệu này phác họa 4 nhóm người dùng (Roles) cốt lõi của n�
 - **Nỗi đau (Pain points):** Các cuộc thi hiện tại bắt họ điền Google Form dài dòng, phải tự gõ lại thông tin máy ảnh, loại phim cho từng bức ảnh rất mệt mỏi. Không có nơi tổng hợp lại các giải thưởng họ từng tham gia.
 - **Mong muốn (Needs):** 
   - Giao diện nộp bài mượt mà (cả Web và Mobile).
-  - Có thể lưu sẵn bộ "Đồ nghề" (Gear) như máy ảnh, ống kính yêu thích để chọn nhanh bằng Dropdown khi nộp bài thay vì gõ tay.
+  - Quản lý cuộn phim (Film Roll), khung hình (Frame) và chọn nhanh thông số từ danh mục chuẩn (Master Data) khi nộp bài.
   - Theo dõi được trạng thái bài thi của mình (Đã duyệt, Bị loại, Đạt giải).
 
 ## 2. Contest Organizer (Ban tổ chức cuộc thi)
@@ -32,5 +32,5 @@ Tài liệu này phác họa 4 nhóm người dùng (Roles) cốt lõi của n�
 - **Đặc điểm:** Đội ngũ vận hành kỹ thuật (IT/Dev).
 - **Mong muốn (Needs):**
   - Quản lý Master Data (Ví dụ: Cập nhật danh sách các loại Phim mới ra mắt, danh sách máy ảnh cổ để Thí sinh chọn).
-  - Giám sát băng thông, dung lượng Cloud Storage (do file ảnh scan thường rất nặng).
+  - Giám sát nhật ký hoạt động hệ thống (Activity Logs), cấu hình ngưỡng AI và theo dõi số liệu thống kê tổng quan.
   - Phân quyền và khóa tài khoản vi phạm.
