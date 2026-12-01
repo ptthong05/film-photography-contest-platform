@@ -190,11 +190,18 @@ export function JudgesView({ onNavigate }: JudgesViewProps) {
       try {
         const res = await fetch('http://localhost:8081/api/users');
         if (res.ok) {
-          const data = await res.json();
+          interface ApiUserItem {
+            id: string;
+            name?: string | null;
+            email?: string | null;
+            role?: string;
+            status?: string;
+          }
+          const data: unknown = await res.json();
           if (Array.isArray(data) && isMounted) {
-            const judgeUsers = data.filter((u: any) => u.role === 'JUDGE');
+            const judgeUsers = (data as ApiUserItem[]).filter((u) => u.role === 'JUDGE');
             if (judgeUsers.length > 0) {
-              const mapped: Judge[] = judgeUsers.map((u: any, idx: number) => ({
+              const mapped: Judge[] = judgeUsers.map((u, idx: number) => ({
                 id: u.id,
                 name: u.name || 'Giám khảo',
                 email: u.email || `judge${idx + 1}@filmcontest.vn`,

@@ -249,9 +249,40 @@ export function SubmissionsView() {
       try {
         const res = await fetch('http://localhost:8081/api/submissions');
         if (res.ok) {
-          const data = await res.json();
+          interface ApiSubmissionItem {
+            id: number | string;
+            code?: string | null;
+            title?: string | null;
+            authorName?: string | null;
+            participantName?: string | null;
+            contestTitle?: string | null;
+            contestName?: string | null;
+            submittedAt?: string | null;
+            photoUrl?: string | null;
+            imageUrl?: string | null;
+            status?: string;
+            filmBrand?: string | null;
+            iso?: number | string | null;
+            cameraBody?: string | null;
+            lens?: string | null;
+            filmFormat?: string | null;
+            filmRoll?: string | null;
+            frameNumber?: string | null;
+            location?: string | null;
+            lab?: string | null;
+            scanSpec?: string | null;
+            description?: string | null;
+            metadata?: {
+              filmStock?: string | null;
+              iso?: number | string | null;
+              camera?: string | null;
+              lens?: string | null;
+              format?: string | null;
+            } | null;
+          }
+          const data: unknown = await res.json();
           if (Array.isArray(data) && data.length > 0 && isMounted) {
-            const mapped: Submission[] = data.map((item: any) => ({
+            const mapped: Submission[] = (data as ApiSubmissionItem[]).map((item) => ({
               id: item.code || (typeof item.id === 'number' ? `SUB-${String(item.id).padStart(4, '0')}` : String(item.id)),
               title: item.title || 'Tác phẩm phim',
               author: item.authorName || item.participantName || 'Thí sinh',

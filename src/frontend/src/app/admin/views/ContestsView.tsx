@@ -144,9 +144,20 @@ export function ContestsView({
       try {
         const res = await fetch('http://localhost:8081/api/contests');
         if (res.ok) {
-          const data = await res.json();
+          interface ApiContestItem {
+            id: number | string;
+            title: string;
+            organizer?: string | null;
+            description?: string | null;
+            startDate?: string | null;
+            endDate?: string | null;
+            status?: string;
+            categoryName?: string | null;
+            bannerUrl?: string | null;
+          }
+          const data: unknown = await res.json();
           if (Array.isArray(data) && data.length > 0 && isMounted) {
-            const mapped: AdminContest[] = data.map((item: any) => ({
+            const mapped: AdminContest[] = (data as ApiContestItem[]).map((item) => ({
               id: typeof item.id === 'number' ? `CT-2026-${String(item.id).padStart(3, '0')}` : String(item.id),
               title: item.title,
               organizer: item.organizer || 'FilmContest Studio',
