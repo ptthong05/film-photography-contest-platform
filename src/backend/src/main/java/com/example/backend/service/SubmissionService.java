@@ -1,13 +1,13 @@
 package com.example.backend.service;
 
-import com.example.backend.enums.Role;
-import com.example.backend.enums.SubmissionStatus;
 import com.example.backend.dto.*;
 import com.example.backend.entity.*;
+import com.example.backend.enums.Role;
+import com.example.backend.enums.SubmissionStatus;
+import com.example.backend.exception.Tv3Exception;
 import com.example.backend.integration.*;
 import com.example.backend.repository.*;
 import com.example.backend.storage.*;
-import com.example.backend.exception.Tv3Exception;
 
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Service;
@@ -30,6 +30,7 @@ public class SubmissionService {
     private final ImageValidator validator;
     private final TransactionalImages images;
     private final jakarta.persistence.EntityManager entityManager;
+    private final ManualVerification verification;
 
     public SubmissionService(
             SubmissionRepository s,
@@ -39,7 +40,8 @@ public class SubmissionService {
             IntegrationPorts p,
             ImageValidator v,
             TransactionalImages i,
-            jakarta.persistence.EntityManager entityManager) {
+            jakarta.persistence.EntityManager entityManager,
+            ManualVerification verification) {
         submissions = s;
         frames = f;
         rolls = r;
@@ -48,8 +50,15 @@ public class SubmissionService {
         validator = v;
         images = i;
         this.entityManager = entityManager;
+        this.verification = verification;
     }
 
+    /**
+     * q chứa metadata snapshot; file/negative là ảnh. Lấy Participant từ JWT, gọi TV2 kiểm tra và khóa điều
+     * kiện nộp trước khi đếm quota.
+     * Kiểm tra Frame và file trước upload; lưu PENDING. Cloud và DB được bù qua callback transaction khi
+     * lỗi, không tạo bài nửa chừng.
+     */
     public SubmissionResponse create(
             SubmissionRequest q, MultipartFile file, MultipartFile negative) {
         Actor a = actors.require(Role.PARTICIPANT);
@@ -98,6 +107,11 @@ public class SubmissionService {
         return SubmissionResponse.from(s);
     }
 
+    /**
+     * Chỉ chủ bài PENDING còn được TV2 cho phép mới sửa. Khóa theo thứ tự contest/cuộn/bài; không chuyển
+     * contest hoặc Frame.
+     * Tác phẩm đã bước vào xác minh bằng chứng bị khóa; ảnh cũ chỉ xóa sau khi commit ảnh mới.
+     */
     public SubmissionResponse update(
             String id, SubmissionRequest q, MultipartFile file, MultipartFile negative) {
         Actor a = actors.require(Role.PARTICIPANT);
@@ -107,10 +121,13 @@ public class SubmissionService {
             throw new Tv3Exception(409, "Không được chuyển bài sang cuộc thi khác");
         ports.contests()
                 .lockParticipation(initial.getContestId(), a.id(), q.category(), Instant.now());
-        Frame frame = linked(q); // lock roll before submission to preserve global lock ordering
+        Frame frame = linked(q); // Khóa cuộn trước bài để giữ thứ tự khóa.
         Submission s = locked(id);
         owned(s, a);
         pending(s);
+        // Khóa tác phẩm sau khi đã yêu cầu bằng chứng để hồ sơ xác minh không bị thay nội dung.
+        if (s.getEvidenceState() != com.example.backend.enums.EvidenceState.NONE)
+            throw new Tv3Exception(409, "Không đổi tác phẩm khi đang xác minh bằng chứng");
         if (!Objects.equals(
                 frame == null ? null : frame.getId(),
                 s.getFrame() == null ? null : s.getFrame().getId()))
@@ -129,6 +146,10 @@ public class SubmissionService {
         return SubmissionResponse.from(submissions.saveAndFlush(s));
     }
 
+    /**
+     * Kiểm tra chủ, thời gian TV2, PENDING và chưa có lịch sử xác minh. Xóa DB trước; file cloud chỉ thu
+     * hồi sau commit để tránh mất ảnh khi rollback.
+     */
     public void delete(String id) {
         Actor a = actors.require(Role.PARTICIPANT);
         Submission initial = find(id);
@@ -137,12 +158,20 @@ public class SubmissionService {
         Submission s = locked(id);
         owned(s, a);
         pending(s);
+        if (verification.hasHistory(id))
+            throw new Tv3Exception(409, "Không xóa bài có lịch sử xác minh");
         images.deleteAfterCommit(s.getImagePublicId());
         images.deleteAfterCommit(s.getNegativePublicId());
         submissions.delete(s);
         submissions.flush();
     }
 
+    /**
+     * Dùng lại API /status. ORGANIZER hoặc ADMIN đều phải qua TV2 lockManagement, không có nhánh Admin bỏ
+     * qua quyền contest.
+     * Khóa bài PENDING; REJECTED cần lý do, VERIFIED không được khi còn yêu cầu bằng chứng. Ghi lịch sử và
+     * trạng thái trong cùng transaction, AI không tự quyết định.
+     */
     public SubmissionResponse review(String id, SubmissionStatusRequest q) {
         Actor a = actors.require(Role.ORGANIZER, Role.ADMIN);
         Submission initial = find(id);
@@ -153,6 +182,11 @@ public class SubmissionService {
             throw new Tv3Exception(409, "Chỉ duyệt hoặc từ chối bài đang chờ");
         if (q.status() == SubmissionStatus.REJECTED && (q.reason() == null || q.reason().isBlank()))
             throw new Tv3Exception(400, "Vui lòng nhập lý do từ chối");
+        if (q.status() == SubmissionStatus.VERIFIED
+                && s.getEvidenceState() == com.example.backend.enums.EvidenceState.REQUESTED)
+            throw new Tv3Exception(409, "Chưa nhận đủ bằng chứng đã yêu cầu");
+        verification.record(
+                s, a, q.status().name(), q.reason(), q.status(), s.getEvidenceState(), null);
         s.setStatus(q.status());
         s.setRejectionReason(q.status() == SubmissionStatus.REJECTED ? q.reason().trim() : null);
         s.setReviewedBy(a.id());
@@ -160,13 +194,96 @@ public class SubmissionService {
         return SubmissionResponse.from(submissions.saveAndFlush(s));
     }
 
+    /**
+     * Organizer/Admin phải được adapter TV2 xác nhận quyền quản lý bài id. Khóa bài PENDING, chặn yêu cầu
+     * trùng đang chờ.
+     * Ghi lịch sử trước khi chuyển evidenceState sang REQUESTED; trạng thái bài vẫn PENDING để tương thích
+     * TV4.
+     */
+    public void requestEvidence(String id, VerificationReasonRequest q) {
+        Actor a = actors.require(Role.ORGANIZER, Role.ADMIN);
+        Submission initial = find(id);
+        ports.contests().lockManagement(initial.getContestId(), a);
+        Submission s = locked(id);
+        pending(s);
+        if (s.getEvidenceState() == com.example.backend.enums.EvidenceState.REQUESTED)
+            throw new Tv3Exception(409, "Đã có yêu cầu bằng chứng chưa hoàn tất");
+        verification.record(
+                s,
+                a,
+                "EVIDENCE_REQUESTED",
+                q.reason(),
+                s.getStatus(),
+                com.example.backend.enums.EvidenceState.REQUESTED,
+                null);
+        s.setEvidenceState(com.example.backend.enums.EvidenceState.REQUESTED);
+        submissions.saveAndFlush(s);
+    }
+
+    /**
+     * Chỉ chủ bài id đang PENDING/REQUESTED được cung cấp file. Yêu cầu của Organizer cho phép bổ sung sau
+     * hạn nộp nhưng không đổi tác phẩm.
+     * Upload private, lưu ID bằng chứng trong sự kiện và chuyển PROVIDED trong cùng transaction; lỗi
+     * upload/DB không được để workflow tiến một nửa.
+     */
+    public void provideEvidence(String id, EvidenceNoteRequest q, MultipartFile file) {
+        Actor a = actors.require(Role.PARTICIPANT);
+        Submission s = locked(id);
+        owned(s, a);
+        pending(s);
+        if (s.getEvidenceState() != com.example.backend.enums.EvidenceState.REQUESTED)
+            throw new Tv3Exception(409, "Không có yêu cầu bổ sung bằng chứng");
+        var asset = images.uploadPrivate(validator.validate(file));
+        verification.record(
+                s,
+                a,
+                "EVIDENCE_PROVIDED",
+                q.note(),
+                s.getStatus(),
+                com.example.backend.enums.EvidenceState.PROVIDED,
+                asset.publicId());
+        s.setEvidenceState(com.example.backend.enums.EvidenceState.PROVIDED);
+        submissions.saveAndFlush(s);
+    }
+
+    /**
+     * Tái sử dụng get để kiểm tra quyền bài id trước khi đọc lịch sử; không tạo một đường đọc bỏ qua
+     * ownership/ContestAccess.
+     */
+    public java.util.List<VerificationEventResponse> verificationHistory(String id) {
+        get(id);
+        return verification.history(id);
+    }
+
+    /**
+     * Kiểm tra quyền rồi trả evidenceState và dữ liệu AI; không gọi review hoặc thay đổi quyết định duyệt.
+     */
+    public VerificationContextResponse verificationContext(String id) {
+        get(id);
+        return new VerificationContextResponse(find(id).getEvidenceState(), verification.ai(id));
+    }
+
+    /**
+     * eventId phải thuộc bài id đã được get kiểm tra quyền. storage là provider nội bộ được controller
+     * inject, không do client lựa chọn.
+     */
+    public ImageStorage.StoredImage evidence(String id, String eventId, ImageStorage storage) {
+        get(id);
+        return storage.readPrivate(verification.evidence(id, eventId));
+    }
+
+    /**
+     * frameId tùy chọn trong q phải thuộc cuộn của Participant. Khóa cuộn, refresh Frame rồi đối chiếu số
+     * khung, hãng, ISO, format và camera.
+     * UNIQUE submissions.frame_id vẫn là lớp chặn cuối nếu nhiều request cùng sử dụng Frame.
+     */
     private Frame linked(SubmissionRequest q) {
         if (q.frameId() == null || q.frameId().isBlank()) return null;
         Frame f =
                 frames.findById(q.frameId())
                         .orElseThrow(() -> new Tv3Exception(404, "Không tìm thấy Frame"));
         FilmRoll r = rolls.owned(f.getFilmRoll().getId());
-        // Re-read after acquiring the roll lock; another transaction may have edited the frame.
+        // Đọc lại sau khóa cuộn vì transaction khác có thể vừa sửa Frame.
         f =
                 frames.findById(q.frameId())
                         .orElseThrow(() -> new Tv3Exception(404, "Không tìm thấy Frame"));
@@ -186,6 +303,10 @@ public class SubmissionService {
                 .orElseThrow(() -> new Tv3Exception(404, "Không tìm thấy bài dự thi"));
     }
 
+    /**
+     * Khóa ghi bài id và refresh Entity để không quyết định dựa trên bản PENDING cũ trong persistence
+     * context; xung đột version được trả 409.
+     */
     private Submission locked(String id) {
         Submission submission =
                 submissions

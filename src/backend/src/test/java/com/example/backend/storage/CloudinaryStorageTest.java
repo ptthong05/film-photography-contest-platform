@@ -12,6 +12,36 @@ import java.io.IOException;
 import java.util.Map;
 
 class CloudinaryStorageTest {
+    @Test
+    void privateUploadAndDeleteUseAuthenticatedDelivery() throws Exception {
+        Cloudinary cloud = mock(Cloudinary.class, RETURNS_DEEP_STUBS);
+        when(cloud.uploader().upload(any(byte[].class), anyMap()))
+                .thenReturn(Map.of("secure_url", "https://example.invalid/private"));
+        when(cloud.uploader().destroy(anyString(), anyMap())).thenReturn(Map.of("result", "ok"));
+        var storage = new CloudinaryStorage(cloud, true);
+        var asset = storage.uploadPrivate(new byte[] {1});
+        assertThat(asset.publicId()).startsWith("filmcontest-tv3/private/");
+        verify(cloud.uploader())
+                .upload(
+                        any(byte[].class),
+                        argThat(options -> "authenticated".equals(options.get("type"))));
+        storage.delete(asset.publicId());
+        verify(cloud.uploader())
+                .destroy(
+                        eq(asset.publicId()),
+                        argThat(options -> "authenticated".equals(options.get("type"))));
+    }
+
+    @Test
+    void privateReadRejectsForeignOrPublicAssetWithoutNetworkCall() {
+        Cloudinary cloud = mock(Cloudinary.class);
+        var storage = new CloudinaryStorage(cloud, true);
+        assertThatThrownBy(() -> storage.readPrivate(OWNED)).hasMessageContaining("không hợp lệ");
+        assertThatThrownBy(() -> storage.readPrivate("outside/asset"))
+                .hasMessageContaining("không hợp lệ");
+        verifyNoInteractions(cloud);
+    }
+
     private static final String OWNED = "filmcontest-tv3/12345678-1234-1234-1234-123456789abc";
 
     @Test

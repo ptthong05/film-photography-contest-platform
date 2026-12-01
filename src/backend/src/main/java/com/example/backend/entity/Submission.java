@@ -1,11 +1,29 @@
 package com.example.backend.entity;
 
 import com.example.backend.enums.SubmissionStatus;
+
 import jakarta.persistence.*;
 
 @Entity
-@Table(name = "submissions")
+@Table(
+        name = "submissions",
+        uniqueConstraints =
+                @UniqueConstraint(name = "uq_submission_frame", columnNames = "frame_id"))
 public class Submission extends BaseEntity {
+    // Trạng thái bằng chứng độc lập với PENDING/VERIFIED/REJECTED mà TV4 đang sử dụng.
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 16, columnDefinition = "varchar(16) default 'NONE'")
+    private com.example.backend.enums.EvidenceState evidenceState =
+            com.example.backend.enums.EvidenceState.NONE;
+
+    public com.example.backend.enums.EvidenceState getEvidenceState() {
+        return evidenceState;
+    }
+
+    public void setEvidenceState(com.example.backend.enums.EvidenceState value) {
+        evidenceState = value;
+    }
+
     @Column(nullable = false, length = 128)
     private String contestId;
 
@@ -37,8 +55,7 @@ public class Submission extends BaseEntity {
     @Column(length = 255)
     private String negativePublicId;
 
-    @Embedded
-    private FilmMetadata metadata;
+    @Embedded private FilmMetadata metadata;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 16)
