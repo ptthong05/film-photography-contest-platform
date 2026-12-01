@@ -1,11 +1,14 @@
 import { useState, type ReactNode } from "react";
 import {
+  Award,
   Calendar,
+  CalendarDays,
   Camera,
   Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Clock,
   Film,
   Gift,
   Image as ImageIcon,
@@ -18,6 +21,7 @@ import {
   Trash2,
   Trophy,
   UserCheck,
+  UserRoundCheck,
   Users,
   X,
 } from "lucide-react";
@@ -147,10 +151,12 @@ export function CreateContestForm({ onBack, onCreated }: CreateContestFormProps)
 
   const [judgeSearch, setJudgeSearch] = useState("");
   const [showAllJudges, setShowAllJudges] = useState(false);
+  const [previewTab, setPreviewTab] = useState<"overview" | "timeline" | "prizes" | "judges">("overview");
 
   const activeJudges = (judges.data ?? []).filter((judge) => judge.status === "ACTIVE");
   const defaultJudgeIds = activeJudges.slice(0, 4).map((judge) => judge.id);
   const selectedJudgeIds = draft.judgeIds ?? defaultJudgeIds;
+  const selectedJudges = activeJudges.filter((judge) => selectedJudgeIds.includes(judge.id));
 
   const sortedActiveJudges = [...activeJudges].sort((a, b) => {
     const aSelected = selectedJudgeIds.includes(a.id);
@@ -286,7 +292,7 @@ export function CreateContestForm({ onBack, onCreated }: CreateContestFormProps)
         </ol>
 
         {/* Step Contents */}
-        <div className="mx-auto max-w-3xl space-y-6 min-h-[350px]">
+        <div className={`mx-auto ${isLastStep ? "max-w-5xl" : "max-w-3xl"} space-y-6 min-h-[350px]`}>
           {/* BƯỚC 1: THÔNG TIN CƠ BẢN */}
           {step === 0 && (
             <div className="space-y-5">
@@ -714,48 +720,366 @@ export function CreateContestForm({ onBack, onCreated }: CreateContestFormProps)
             </div>
           )}
 
-          {/* BƯỚC 5: XÁC NHẬN & TẠO */}
+          {/* BƯỚC 5: XÁC NHẬN & TẠO (Đồng nhất giao diện chi tiết cuộc thi Admin) */}
           {isLastStep && (
-            <div className="space-y-5">
+            <div className="space-y-6">
               <div className="rounded-xl border border-blue-200 bg-blue-50/60 p-4 text-xs text-blue-900 sm:text-sm">
-                Kiểm tra lại toàn bộ thông tin cuộc thi. Sau khi tạo thành công, cuộc thi sẽ xuất hiện trong danh sách Quản lý cuộc thi và tự động mở trang chi tiết đầy đủ khớp chuẩn hệ thống.
+                Kiểm tra lại toàn bộ thông tin cuộc thi dưới dạng bản xem trước đồng nhất với trang Chi tiết cuộc thi. Sau khi tạo thành công, cuộc thi sẽ lưu vào hệ thống và xuất hiện ngay trong danh sách Quản lý cuộc thi.
               </div>
 
-              <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-                <div className="relative h-36 bg-slate-800">
-                  <img src={draft.image} alt={draft.name} className="h-full w-full object-cover opacity-80" />
-                  <div className="absolute inset-0 bg-gradient-to-t from-slate-950/80 to-transparent" />
-                  <div className="absolute bottom-3 left-4 text-white">
-                    <p className="text-[10px] uppercase font-bold text-blue-200">XÁC NHẬN CUỘC THI MỚI</p>
-                    <h3 className="text-lg font-bold">{draft.name}</h3>
+              {/* Hero Contest Banner + KPI Strip */}
+              <div className="relative overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+                <div className="relative h-48 w-full overflow-hidden bg-slate-800 sm:h-60">
+                  <img
+                    src={draft.image}
+                    alt={draft.name}
+                    className="h-full w-full object-cover opacity-90"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/40 to-transparent" />
+
+                  <div className="absolute left-4 top-4 flex flex-wrap items-center gap-2 sm:left-6 sm:top-6">
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-violet-100 px-3 py-1 text-xs font-bold text-violet-700 shadow-md">
+                      <span className="h-2 w-2 rounded-full bg-current animate-pulse" />
+                      Bản xem trước · Sắp tạo
+                    </span>
+                    <span className="rounded-full bg-blue-600/90 px-3 py-1 text-xs font-semibold text-white backdrop-blur-sm">
+                      Đơn vị: {draft.organizer || "FilmContest Studio"}
+                    </span>
+                  </div>
+
+                  <div className="absolute inset-x-0 bottom-0 p-5 sm:p-7 text-white">
+                    <p className="text-xs font-semibold uppercase tracking-wider text-blue-200 sm:text-sm">
+                      XÁC NHẬN CUỘC THI NHIẾP ẢNH PHIM
+                    </p>
+                    <h3 className="mt-1 text-2xl font-black tracking-tight text-white sm:text-3xl">
+                      {draft.name}
+                    </h3>
+                    <p className="mt-2 line-clamp-2 max-w-3xl text-sm leading-relaxed text-slate-200">
+                      {draft.description}
+                    </p>
                   </div>
                 </div>
 
-                <dl className="grid grid-cols-[11rem_1fr] gap-y-3 p-5 text-xs sm:text-sm">
-                  <dt className="text-slate-500">Đơn vị tổ chức</dt>
-                  <dd className="font-bold text-slate-900">{draft.organizer}</dd>
+                {/* Quick KPI Strip (Đồng nhất 5 mục như trang Chi tiết Admin) */}
+                <div className="grid grid-cols-2 divide-y divide-slate-100 border-t border-slate-100 bg-slate-50/70 sm:grid-cols-4 sm:divide-x sm:divide-y-0 lg:grid-cols-6">
+                  <div className="p-4 sm:p-5">
+                    <p className="text-xs font-medium text-slate-500">Thời gian nhận bài</p>
+                    <p className="mt-1 flex items-center gap-1.5 text-xs font-bold text-slate-800 sm:text-sm">
+                      <Calendar size={14} className="text-blue-600" aria-hidden="true" />
+                      {formatDate(draft.startDate)}
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-slate-400">Đến {formatDate(draft.endDate)}</p>
+                  </div>
 
-                  <dt className="text-slate-500">Hạng mục tranh tài</dt>
-                  <dd className="font-medium text-blue-700">{(draft.tags ?? []).join(", ")}</dd>
+                  <div className="p-4 sm:p-5">
+                    <p className="text-xs font-medium text-slate-500">Ảnh tối đa / thí sinh</p>
+                    <p className="mt-1 flex items-center gap-1.5 text-base font-black text-[#0B356B] sm:text-lg">
+                      <ImageIcon size={16} className="text-blue-600" aria-hidden="true" />
+                      {draft.maxPhotosPerPerson}
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-slate-400">Tác phẩm hợp lệ</p>
+                  </div>
 
-                  <dt className="text-slate-500">Thời gian nhận bài</dt>
-                  <dd className="font-semibold text-slate-800">
-                    {formatDate(draft.startDate)} – {formatDate(draft.endDate)}
-                  </dd>
+                  <div className="p-4 sm:p-5">
+                    <p className="text-xs font-medium text-slate-500">Tiêu chí chấm điểm</p>
+                    <p className="mt-1 flex items-center gap-1.5 text-base font-black text-emerald-700 sm:text-lg">
+                      <CheckCircle2 size={16} className="text-emerald-600" aria-hidden="true" />
+                      {draft.criteria.length}
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-slate-400">Tiêu chí đã chọn</p>
+                  </div>
 
-                  <dt className="text-slate-500">Cơ cấu giải thưởng</dt>
-                  <dd className="text-slate-700">
-                    {draft.prizes.map((p) => `${p.name}: ${p.reward}`).join(" · ")}
-                  </dd>
+                  <div className="p-4 sm:p-5">
+                    <p className="text-xs font-medium text-slate-500">Hội đồng giám khảo</p>
+                    <p className="mt-1 flex items-center gap-1.5 text-base font-black text-violet-700 sm:text-lg">
+                      <UserRoundCheck size={16} className="text-violet-600" aria-hidden="true" />
+                      {selectedJudges.length}
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-slate-400">Giám khảo chuyên môn</p>
+                  </div>
 
-                  <dt className="text-slate-500">Hội đồng giám khảo</dt>
-                  <dd className="text-slate-700">
-                    {activeJudges
-                      .filter((j) => selectedJudgeIds.includes(j.id))
-                      .map((j) => j.fullName)
-                      .join(", ")}
-                  </dd>
-                </dl>
+                  <div className="p-4 sm:p-5 col-span-2">
+                    <p className="text-xs font-medium text-slate-500">Hạng mục tranh tài</p>
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {(draft.tags ?? [draft.category]).map((tag) => (
+                        <span
+                          key={tag}
+                          className="rounded-md border border-blue-200 bg-white px-2 py-0.5 text-xs font-semibold text-blue-800"
+                        >
+                          {tag}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* 4 Tab Chi Tiết Đồng Nhất Với Trang Chi Tiết Admin */}
+              <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+                <div className="flex overflow-x-auto border-b border-slate-200 px-3 pt-2 sm:px-6" role="tablist">
+                  {[
+                    { id: "overview" as const, label: "Tổng quan & Thể lệ", icon: Info },
+                    { id: "timeline" as const, label: "Lộ trình & Mốc thời gian", icon: CalendarDays },
+                    { id: "prizes" as const, label: "Cơ cấu giải thưởng", icon: Gift },
+                    { id: "judges" as const, label: "Hội đồng giám khảo", icon: UserRoundCheck },
+                  ].map(({ id, label, icon: Icon }) => {
+                    const isActive = previewTab === id;
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        role="tab"
+                        aria-selected={isActive}
+                        onClick={() => setPreviewTab(id)}
+                        className={`flex shrink-0 items-center gap-2 border-b-2 px-3.5 py-3 text-xs font-bold transition cursor-pointer sm:text-sm ${
+                          isActive
+                            ? "border-blue-600 text-blue-700"
+                            : "border-transparent text-slate-500 hover:border-slate-300 hover:text-slate-800"
+                        }`}
+                      >
+                        <Icon size={16} aria-hidden="true" />
+                        <span>{label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="p-5 sm:p-7">
+                  {/* TAB 1: TỔNG QUAN & THỂ LỆ */}
+                  {previewTab === "overview" && (
+                    <div className="space-y-8">
+                      <section className="space-y-3">
+                        <h4 className="text-base font-bold text-[#0B356B] sm:text-lg">
+                          1. Mục đích & Tinh thần cuộc thi
+                        </h4>
+                        <div className="rounded-xl border border-slate-100 bg-slate-50 p-4 text-sm leading-relaxed text-slate-700 sm:p-5">
+                          <p className="font-medium text-slate-900">{draft.description}</p>
+                          <p className="mt-2 text-slate-600">
+                            Cuộc thi <strong className="text-blue-900">{draft.name}</strong> được tổ chức bởi{" "}
+                            <strong className="text-blue-900">{draft.organizer || "FilmContest Studio"}</strong> nhằm tôn vinh những giá trị văn hóa và ngôn ngữ thị giác thuần khiết của nhiếp ảnh phim (Analog Photography). Mỗi thí sinh được gửi tối đa{" "}
+                            <strong className="text-blue-900">{draft.maxPhotosPerPerson} tác phẩm</strong>.
+                          </p>
+                        </div>
+                      </section>
+
+                      <section className="space-y-3">
+                        <h4 className="text-base font-bold text-[#0B356B] sm:text-lg">
+                          2. Quy chuẩn thiết bị & Thể lệ cuộc thi
+                        </h4>
+                        {draft.rules && (
+                          <div className="rounded-xl border border-rose-200 bg-rose-50/50 p-4 text-xs leading-relaxed text-rose-950 sm:text-sm">
+                            <div className="flex items-start gap-2.5">
+                              <ShieldAlert size={18} className="mt-0.5 shrink-0 text-rose-600" aria-hidden="true" />
+                              <div>
+                                <p className="font-bold text-rose-950">Thể lệ & Quy định đã thiết lập</p>
+                                <p className="mt-1 whitespace-pre-line text-rose-900">{draft.rules}</p>
+                              </div>
+                            </div>
+                          </div>
+                        )}
+                        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+                            <div className="flex items-center gap-2 font-bold text-sm text-blue-700">
+                              <Camera size={18} />
+                              <h5>Thiết bị chụp hợp lệ</h5>
+                            </div>
+                            <p className="mt-2 text-xs leading-relaxed text-slate-600">
+                              Bắt buộc chụp bằng máy ảnh cơ học, máy phim tự động (Point &amp; Shoot), SLR hoặc Rangefinder sử dụng phim hóa chất thật.
+                            </p>
+                          </div>
+
+                          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+                            <div className="flex items-center gap-2 font-bold text-sm text-emerald-700">
+                              <Film size={18} />
+                              <h5>Định dạng phim</h5>
+                            </div>
+                            <p className="mt-2 text-xs leading-relaxed text-slate-600">
+                              Chấp nhận phim 35mm (135), Medium Format 120 (6x4.5, 6x6, 6x7, 6x9) và Large Format 4x5. Cả phim màu (C-41), phim đen trắng (B&amp;W) và phim trượt (E-6).
+                            </p>
+                          </div>
+
+                          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+                            <div className="flex items-center gap-2 font-bold text-sm text-amber-700">
+                              <Layers size={18} />
+                              <h5>Lưu trữ âm bản gốc</h5>
+                            </div>
+                            <p className="mt-2 text-xs leading-relaxed text-slate-600">
+                              Thí sinh bắt buộc giữ lại cuộn phim âm bản gốc (negative) để Hội đồng giám khảo và Ban tổ chức đối chiếu khi xét giải.
+                            </p>
+                          </div>
+                        </div>
+                      </section>
+
+                      <section className="space-y-3">
+                        <h4 className="text-base font-bold text-[#0B356B] sm:text-lg">
+                          3. Tiêu chí chấm điểm của Hội đồng Giám khảo ({draft.criteria.length})
+                        </h4>
+                        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                          {draft.criteria.map((criterion, idx) => (
+                            <div key={`${criterion}-${idx}`} className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="rounded-full bg-blue-100 px-2 py-0.5 text-[11px] font-bold text-blue-700">
+                                  Tiêu chí #{idx + 1}
+                                </span>
+                                <CheckCircle2 size={15} className="text-emerald-600 shrink-0" />
+                              </div>
+                              <p className="mt-2 text-sm font-bold text-slate-800">{criterion}</p>
+                            </div>
+                          ))}
+                        </div>
+                      </section>
+                    </div>
+                  )}
+
+                  {/* TAB 2: LỘ TRÌNH & MỐC THỜI GIAN */}
+                  {previewTab === "timeline" && (
+                    <div className="space-y-6">
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <h4 className="text-base font-bold text-[#0B356B] sm:text-lg">
+                            Lộ trình các mốc thời gian cuộc thi
+                          </h4>
+                          <p className="mt-0.5 text-xs text-slate-500 sm:text-sm">
+                            Các mốc thời gian đã cấu hình ở Bước 3 sẽ tự động đồng bộ trên toàn nền tảng.
+                          </p>
+                        </div>
+                        <span className="hidden sm:inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700">
+                          <Clock size={14} className="text-blue-600" />
+                          {formatDate(draft.startDate)} – {formatDate(draft.resultsDate || draft.endDate)}
+                        </span>
+                      </div>
+
+                      <div className="relative ml-2 space-y-6 border-l-2 border-blue-200 py-2 pl-6 sm:ml-4 sm:pl-8">
+                        {[
+                          {
+                            title: "Mở cổng nhận bài dự thi",
+                            date: formatDate(draft.startDate),
+                            desc: "Thí sinh bắt đầu đăng ký và gửi tác phẩm ảnh phim kèm đầy đủ siêu dữ liệu.",
+                          },
+                          {
+                            title: "Hạn chót nộp bài dự thi",
+                            date: formatDate(draft.endDate),
+                            desc: "Đóng cổng nhận bài, kích hoạt kiểm duyệt ảnh phim và đối chiếu hợp lệ.",
+                          },
+                          {
+                            title: "Hạn chót chấm điểm Hội đồng",
+                            date: draft.judgingEndDate ? formatDate(draft.judgingEndDate) : "Theo lịch vòng chấm",
+                            desc: "Hội đồng giám khảo hoàn tất chấm điểm theo bộ tiêu chí đã cấu hình.",
+                          },
+                          {
+                            title: "Công bố kết quả & Lưu trữ số",
+                            date: draft.resultsDate ? formatDate(draft.resultsDate) : "Theo thông báo của BTC",
+                            desc: "Công bố danh sách tác phẩm đạt giải và đưa vào Kho lưu trữ số (Digital Archive).",
+                          },
+                        ].map((milestone, index) => (
+                          <div key={milestone.title} className="relative">
+                            <span className="absolute -left-[31px] top-1 flex h-6 w-6 items-center justify-center rounded-full border-2 border-blue-600 bg-white text-xs font-bold text-blue-700 sm:-left-[39px] sm:h-7 sm:w-7">
+                              {index + 1}
+                            </span>
+                            <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <h5 className="text-sm font-bold text-slate-900 sm:text-base">{milestone.title}</h5>
+                                <span className="rounded-full bg-blue-50 px-2.5 py-0.5 text-xs font-semibold text-blue-700">
+                                  {milestone.date}
+                                </span>
+                              </div>
+                              <p className="mt-1.5 text-xs leading-relaxed text-slate-600 sm:text-sm">{milestone.desc}</p>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* TAB 3: CƠ CẤU GIẢI THƯỞNG */}
+                  {previewTab === "prizes" && (
+                    <div className="space-y-5">
+                      <div>
+                        <h4 className="text-base font-bold text-[#0B356B] sm:text-lg">
+                          Cơ cấu giải thưởng ({draft.prizes.length} hạng mục giải)
+                        </h4>
+                        <p className="mt-0.5 text-xs text-slate-500 sm:text-sm">
+                          Toàn bộ hạng giải và phần thưởng đã cấu hình ở Bước 3.
+                        </p>
+                      </div>
+
+                      <div className="grid gap-4 sm:grid-cols-2">
+                        {draft.prizes.map((prize, idx) => (
+                          <div
+                            key={`${prize.name}-${idx}`}
+                            className={`rounded-2xl border p-5 shadow-sm ${
+                              idx === 0
+                                ? "border-amber-300 bg-gradient-to-br from-amber-50/90 to-white"
+                                : "border-slate-200 bg-white"
+                            }`}
+                          >
+                            <div className="flex items-start gap-3">
+                              <span
+                                className={`flex size-10 shrink-0 items-center justify-center rounded-xl ${
+                                  idx === 0
+                                    ? "bg-amber-100 text-amber-700"
+                                    : idx === 1
+                                    ? "bg-slate-100 text-slate-700"
+                                    : idx === 2
+                                    ? "bg-orange-100 text-orange-700"
+                                    : "bg-blue-50 text-blue-700"
+                                }`}
+                              >
+                                {idx === 0 ? <Trophy size={20} /> : <Award size={20} />}
+                              </span>
+                              <div className="min-w-0">
+                                <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+                                  Hạng giải #{idx + 1}
+                                </p>
+                                <h5 className="mt-0.5 text-base font-bold text-[#0B356B]">{prize.name}</h5>
+                                <p className="mt-1.5 text-sm font-semibold text-emerald-700">
+                                  {prize.reward || "Theo quy định Ban tổ chức"}
+                                </p>
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* TAB 4: HỘI ĐỒNG GIÁM KHẢO */}
+                  {previewTab === "judges" && (
+                    <div className="space-y-5">
+                      <div>
+                        <h4 className="text-base font-bold text-[#0B356B] sm:text-lg">
+                          Hội đồng Giám khảo chuyên môn ({selectedJudges.length} thành viên)
+                        </h4>
+                        <p className="mt-0.5 text-xs text-slate-500 sm:text-sm">
+                          Danh sách các giám khảo đã được chọn ở Bước 4 cho cuộc thi này.
+                        </p>
+                      </div>
+
+                      <div className="grid gap-4 sm:grid-cols-2">
+                        {selectedJudges.map((judge, idx) => (
+                          <div
+                            key={judge.id}
+                            className="flex items-center gap-3.5 rounded-xl border border-slate-200 bg-white p-4 shadow-sm"
+                          >
+                            <div className="flex size-11 shrink-0 items-center justify-center rounded-full bg-blue-100 text-sm font-bold text-blue-800">
+                              {judge.fullName.trim().split(/\s+/).slice(-2).map((w) => w[0]).join("").toUpperCase()}
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <p className="truncate text-sm font-bold text-slate-900">{judge.fullName}</p>
+                                <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700">
+                                  {idx === 0 ? "Trưởng ban" : "Thành viên"}
+                                </span>
+                              </div>
+                              <p className="mt-0.5 truncate text-xs text-slate-500">{judge.email}</p>
+                              <p className="mt-1 text-xs font-medium text-slate-600">{judge.specialty}</p>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
           )}
@@ -768,7 +1092,7 @@ export function CreateContestForm({ onBack, onCreated }: CreateContestFormProps)
         )}
 
         {/* Step Navigation Actions */}
-        <div className="mx-auto mt-8 flex max-w-3xl justify-between border-t border-slate-100 pt-5">
+        <div className={`mx-auto mt-8 flex ${isLastStep ? "max-w-5xl" : "max-w-3xl"} justify-between border-t border-slate-100 pt-5`}>
           <button
             type="button"
             className="rounded-xl px-5 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-100 transition cursor-pointer"
