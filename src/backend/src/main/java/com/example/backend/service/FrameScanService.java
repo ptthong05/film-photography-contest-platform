@@ -55,8 +55,11 @@ public class FrameScanService {
                 frames.findById(frameId)
                         .filter(x -> x.getFilmRoll().getId().equals(rollId))
                         .orElseThrow(() -> new Tv3Exception(404, "Không tìm thấy Frame"));
+        rolls.refreshFrame(f);
         if (submissions.existsByFrameId(frameId))
             throw new Tv3Exception(409, "Không đổi scan của Frame đã nộp dự thi");
+        if (portfolios.existsByFramesId(frameId))
+            throw new Tv3Exception(409, "Không đổi scan đang thuộc Portfolio");
         byte[] data = validator.validate(file);
         var asset = images.uploadPrivate(data);
         images.deleteAfterCommit(f.getScanPublicId());
@@ -64,11 +67,20 @@ public class FrameScanService {
         frames.saveAndFlush(f);
     }
 
-    /**
-     * frameId chỉ được đọc bởi chủ Frame hoặc khi Frame nằm trong một Portfolio PUBLIC.
-     * Không thấy scan trả 404; ảnh private được tải nội bộ qua storage.readPrivate sau kiểm tra quyền,
-     * không lộ URL ký.
-     */
+    /** Chỉ chủ cuộn xóa scan chưa tham chiếu; xóa cloud sau commit, rollback giữ ảnh nguồn. */
+    public void delete(String rollId, String frameId) {
+        rolls.owned(rollId);
+        Frame f = frames.findById(frameId).filter(x -> x.getFilmRoll().getId().equals(rollId))
+                .orElseThrow(() -> new Tv3Exception(404, "Không tìm thấy Frame"));
+        rolls.refreshFrame(f);
+        if (submissions.existsByFrameId(frameId) || portfolios.existsByFramesId(frameId))
+            throw new Tv3Exception(409, "Scan đang được tham chiếu");
+        images.deleteAfterCommit(f.getScanPublicId());
+        f.setScanPublicId(null);
+        frames.saveAndFlush(f);
+    }
+
+    /** Chủ Frame hoặc Portfolio PUBLIC được đọc bytes; không trả URL ký cloud. */
     public ImageStorage.StoredImage read(String frameId) {
         Frame f =
                 frames.findById(frameId)

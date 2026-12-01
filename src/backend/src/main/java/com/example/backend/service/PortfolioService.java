@@ -103,6 +103,7 @@ public class PortfolioService {
                 frames.findById(frameId)
                         .orElseThrow(() -> new Tv3Exception(404, "Không tìm thấy Frame"));
         rolls.owned(f.getFilmRoll().getId());
+        rolls.refreshFrame(f);
         var p = owned(id);
         if (f.getScanPublicId() == null) throw new Tv3Exception(409, "Frame chưa có ảnh scan");
         p.getFrames().add(f);

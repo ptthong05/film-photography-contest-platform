@@ -74,15 +74,19 @@ public class SubmissionService {
         Frame frame = linked(q);
         if (frame != null && submissions.existsByFrameId(frame.getId()))
             throw new Tv3Exception(409, "Frame đã được nộp");
-        byte[] main = validator.validate(file);
+        boolean reuseScan = file == null && frame != null && frame.getScanPublicId() != null;
+        byte[] main = reuseScan ? null : validator.validate(file);
         byte[] neg = negative == null ? null : validator.validate(negative);
         Submission s = new Submission();
         s.setContestId(q.contestId());
         s.setParticipantId(a.id());
         s.setStatus(SubmissionStatus.PENDING);
         apply(s, q, frame);
-        setMain(s, images.upload(main));
-        if (neg != null) setNegative(s, images.upload(neg));
+        if (reuseScan) {
+            s.setImagePublicId(frame.getScanPublicId());
+            s.setImageUrl("/api/submissions/" + s.getId() + "/assets/image");
+        } else setMain(s, images.upload(main));
+        if (neg != null) setNegative(s, images.uploadPrivate(neg));
         return SubmissionResponse.from(submissions.saveAndFlush(s));
     }
 
@@ -141,12 +145,12 @@ public class SubmissionService {
         byte[] neg = negative == null ? null : validator.validate(negative);
         apply(s, q, frame);
         if (main != null) {
-            images.deleteAfterCommit(s.getImagePublicId());
+            deleteMainAfterCommit(s);
             setMain(s, images.upload(main));
         }
         if (neg != null) {
             images.deleteAfterCommit(s.getNegativePublicId());
-            setNegative(s, images.upload(neg));
+            setNegative(s, images.uploadPrivate(neg));
         }
         return SubmissionResponse.from(submissions.saveAndFlush(s));
     }
@@ -165,8 +169,9 @@ public class SubmissionService {
         pending(s);
         if (verification.hasHistory(id))
             throw new Tv3Exception(409, "Không xóa bài có lịch sử xác minh");
-        images.deleteAfterCommit(s.getImagePublicId());
+        deleteMainAfterCommit(s);
         images.deleteAfterCommit(s.getNegativePublicId());
+        images.deleteAfterCommit(s.getContactSheetPublicId());
         submissions.delete(s);
         submissions.flush();
     }
@@ -339,13 +344,74 @@ public class SubmissionService {
         s.setMetadata(q.metadata());
     }
 
+    /** Scan nguồn vẫn thuộc Frame; xóa/thay bài chỉ thu hồi ảnh do Submission sở hữu. */
+    private void deleteMainAfterCommit(Submission s) {
+        if (s.getFrame() == null || !Objects.equals(s.getImagePublicId(), s.getFrame().getScanPublicId()))
+            images.deleteAfterCommit(s.getImagePublicId());
+    }
+
+    /** Bằng chứng tùy chọn thuộc Submission; khóa theo contest/cuộn/bài và chỉ sửa khi chưa xác minh. */
+    public void replaceAsset(String id, String kind, MultipartFile file) {
+        Submission s = editableAsset(id);
+        if (!kind.equals("negative") && !kind.equals("contact-sheet")) throw new Tv3Exception(400, "Loại bằng chứng không hợp lệ");
+        var asset = images.uploadPrivate(validator.validate(file));
+        if (kind.equals("negative")) {
+            images.deleteAfterCommit(s.getNegativePublicId());
+            setNegative(s, asset);
+        } else {
+            images.deleteAfterCommit(s.getContactSheetPublicId());
+            s.setContactSheetPublicId(asset.publicId());
+        }
+        submissions.saveAndFlush(s);
+    }
+
+    /** Gỡ bằng chứng tùy chọn khi còn quyền sửa; chỉ commit DB mới thu hồi ảnh cloud. */
+    public void deleteAsset(String id, String kind) {
+        Submission s = editableAsset(id);
+        if (kind.equals("negative")) {
+            images.deleteAfterCommit(s.getNegativePublicId());
+            s.setNegativePublicId(null); s.setNegativeUrl(null);
+        } else if (kind.equals("contact-sheet")) {
+            images.deleteAfterCommit(s.getContactSheetPublicId());
+            s.setContactSheetPublicId(null);
+        } else throw new Tv3Exception(400, "Loại bằng chứng không hợp lệ");
+        submissions.saveAndFlush(s);
+    }
+
+    private Submission editableAsset(String id) {
+        Actor a = actors.require(Role.PARTICIPANT);
+        Submission initial = find(id); owned(initial, a);
+        ports.contests().lockEditableContest(initial.getContestId(), a.id(), Instant.now());
+        if (initial.getFrame() != null) rolls.owned(initial.getFrame().getFilmRoll().getId());
+        Submission s = locked(id); owned(s, a); pending(s);
+        if (s.getEvidenceState() != com.example.backend.enums.EvidenceState.NONE || verification.hasHistory(id))
+            throw new Tv3Exception(409, "Không đổi bằng chứng sau khi bắt đầu xác minh");
+        return s;
+    }
+
+    /** Bằng chứng chỉ chủ bài/Organizer có quyền đọc; ảnh scan tái sử dụng được công khai khi VERIFIED. */
+    public ImageStorage.StoredImage readAsset(String id, String kind, ImageStorage storage) {
+        Submission s = find(id);
+        if (!(kind.equals("image") && s.getStatus() == SubmissionStatus.VERIFIED)) get(id);
+        String asset = switch (kind) {
+            case "image" -> s.getImagePublicId();
+            case "negative" -> s.getNegativePublicId();
+            case "contact-sheet" -> s.getContactSheetPublicId();
+            default -> throw new Tv3Exception(400, "Loại ảnh không hợp lệ");
+        };
+        if (asset == null) throw new Tv3Exception(404, "Chưa có ảnh");
+        if (!asset.startsWith("filmcontest-tv3/private/"))
+            throw new Tv3Exception(503, "Ảnh cũ cần di trú riêng; API không chuyển tiếp URL công khai");
+        return storage.readPrivate(asset);
+    }
+
     private void setMain(Submission s, ImageStorage.Asset a) {
         s.setImageUrl(a.url());
         s.setImagePublicId(a.publicId());
     }
 
     private void setNegative(Submission s, ImageStorage.Asset a) {
-        s.setNegativeUrl(a.url());
+        s.setNegativeUrl(null);
         s.setNegativePublicId(a.publicId());
     }
 }

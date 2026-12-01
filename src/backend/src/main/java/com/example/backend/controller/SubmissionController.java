@@ -40,7 +40,7 @@ public class SubmissionController {
     @PostMapping(consumes = "multipart/form-data")
     public ResponseEntity<SubmissionResponse> create(
             @Valid @ModelAttribute SubmissionRequest q,
-            @RequestParam("file") MultipartFile file,
+            @RequestParam(value = "file", required = false) MultipartFile file,
             @RequestParam(value = "negativeFile", required = false) MultipartFile negative) {
         return ResponseEntity.status(201).body(service.create(q, file, negative));
     }

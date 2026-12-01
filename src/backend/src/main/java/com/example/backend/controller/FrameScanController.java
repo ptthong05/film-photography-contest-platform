@@ -31,10 +31,14 @@ public class FrameScanController {
         return ResponseEntity.noContent().build();
     }
 
-    /**
-     * Đọc scan qua service kiểm tra quyền; trả bytes với MIME được cho phép, no-store và nosniff, không
-     * chuyển URL ký cloud cho client.
-     */
+    /** Xóa scan riêng, giữ Frame; service kiểm tra chủ và chặn tài nguyên đang được tham chiếu. */
+    @DeleteMapping("/api/film-rolls/{rollId}/frames/{frameId}/scan")
+    public ResponseEntity<Void> delete(@PathVariable String rollId, @PathVariable String frameId) {
+        service.delete(rollId, frameId);
+        return ResponseEntity.noContent().build();
+    }
+
+    /** Đọc scan qua phân quyền, không cache hoặc trả URL cloud. */
     @GetMapping("/api/frames/{frameId}/scan")
     public ResponseEntity<byte[]> read(@PathVariable String frameId) {
         var image = service.read(frameId);

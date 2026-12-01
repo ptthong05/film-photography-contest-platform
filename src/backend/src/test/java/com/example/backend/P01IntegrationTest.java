@@ -42,6 +42,191 @@ import javax.imageio.ImageIO;
 @Transactional
 @EnabledIfEnvironmentVariable(named = "TV3_TEST_MYSQL_URL", matches = ".+")
 class P01IntegrationTest {
+    @Test void createCanReuseScanWithoutCloudUploadAndKeepsUniqueFrame() throws Exception {
+        MasterDataItem brand = null;
+        for (var entry : List.of(
+                Map.entry(MasterDataType.FILM_BRAND, "Kodak"),
+                Map.entry(MasterDataType.FILM_STOCK, "Gold"),
+                Map.entry(MasterDataType.FILM_FORMAT, "35mm"),
+                Map.entry(MasterDataType.CAMERA, "Canon"),
+                Map.entry(MasterDataType.LENS, "50mm"),
+                Map.entry(MasterDataType.LAB, "Lab"))) {
+            var item = new MasterDataItem(); item.setType(entry.getKey()); item.setName(entry.getValue());
+            item.setNormalizedName(entry.getValue().toLowerCase(Locale.ROOT)); item.setActive(true);
+            item.setScope(entry.getKey() == MasterDataType.FILM_STOCK ? brand.getId() : "");
+            if (entry.getKey() == MasterDataType.FILM_STOCK) item.setBrand(brand);
+            item = catalogRepo.saveAndFlush(item);
+            if (entry.getKey() == MasterDataType.FILM_BRAND) brand = item;
+        }
+        var f = frame(true);
+        when(contests.lockParticipation(anyString(), anyString(), anyString(), any())).thenReturn(10);
+        var q = new SubmissionRequest("contest", "Photo", null, "Street", f.getId(), "Kodak", "Gold", 200,
+                "Canon", "50mm", "35mm", "1", null, "HN", "Lab", "4000dpi");
+        var created = submissionService.create(q, null, null);
+        assertThat(created.imageUrls()).containsExactly("/api/submissions/" + created.id() + "/assets/image");
+        assertThat(submissions.findById(created.id()).orElseThrow().getImagePublicId()).isEqualTo(f.getScanPublicId());
+        verify(storage, never()).upload(any()); verify(storage, never()).uploadPrivate(any());
+        assertThatThrownBy(() -> submissionService.create(q, null, null)).hasMessageContaining("Frame đã được nộp");
+        when(storage.upload(any())).thenReturn(new ImageStorage.Asset("https://example.invalid/new", "new"));
+        submissionService.update(created.id(), q, image(), null);
+        assertThat(f.getScanPublicId()).isNotNull();
+        // Chỉ callback rollback của ảnh mới, không đăng ký xóa scan nguồn.
+        assertThat(org.springframework.transaction.support.TransactionSynchronizationManager.getSynchronizations()).hasSize(1);
+    }
+    @Test void evidenceHttpUploadAndDeleteUseRealJwt() throws Exception {
+        var s = submission();
+        mvc.perform(multipart("/api/submissions/" + s.getId() + "/assets/contact-sheet")
+                .file(image()).header("Authorization", token(Role.PARTICIPANT))).andExpect(status().isNoContent());
+        assertThat(s.getContactSheetPublicId()).isNotNull();
+        mvc.perform(delete("/api/submissions/" + s.getId() + "/assets/contact-sheet")
+                .header("Authorization", token(Role.PARTICIPANT))).andExpect(status().isNoContent());
+        assertThat(s.getContactSheetPublicId()).isNull();
+    }
+    @Test
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
+    void assetEditAndReviewAreSerialized() throws Exception {
+        var s = submission(); String id = s.getId();
+        byte[] bytes = image().getBytes();
+        String participantToken = token(Role.PARTICIPANT), organizerToken = token(Role.ORGANIZER);
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        var gate = new java.util.concurrent.CountDownLatch(1);
+        try {
+            var edit = pool.submit(() -> {
+                gate.await();
+                return mvc.perform(multipart("/api/submissions/" + id + "/assets/contact-sheet")
+                        .file(new MockMultipartFile("file", "x.png", "image/png", bytes))
+                        .header("Authorization", participantToken)).andReturn().getResponse().getStatus();
+            });
+            var review = pool.submit(() -> {
+                gate.await();
+                return mvc.perform(patch("/api/submissions/" + id + "/status")
+                        .header("Authorization", organizerToken).contentType("application/json")
+                        .content("{\"status\":\"VERIFIED\"}")).andReturn().getResponse().getStatus();
+            });
+            gate.countDown();
+            int reviewStatus = review.get(20, java.util.concurrent.TimeUnit.SECONDS);
+            int editStatus = edit.get(20, java.util.concurrent.TimeUnit.SECONDS);
+            // Xung đột optimistic/pessimistic phải được HTTP handler đổi thành 409, không thành 500.
+            assertThat(reviewStatus).isIn(200, 409); assertThat(editStatus).isIn(204, 409);
+            assertThat(reviewStatus == 200 || editStatus == 204).isTrue();
+            var saved = submissions.findById(id).orElseThrow();
+            assertThat(saved.getStatus()).isEqualTo(reviewStatus == 200 ? SubmissionStatus.VERIFIED : SubmissionStatus.PENDING);
+            assertThat(saved.getContactSheetPublicId() != null).isEqualTo(editStatus == 204);
+            assertThat(events.findBySubmissionIdOrderByCreatedAtAscIdAsc(id)).hasSize(reviewStatus == 200 ? 1 : 0);
+        } finally { pool.shutdownNow(); }
+    }
+    @Test void contactSheetRoundTripIsPrivateAndOwned() throws Exception {
+        var s = submission();
+        submissionService.replaceAsset(s.getId(), "contact-sheet", image());
+        assertThat(s.getContactSheetPublicId()).startsWith("filmcontest-tv3/private/");
+        var response = submissionService.get(s.getId());
+        assertThat(response.contactSheetUrl()).isEqualTo("/api/submissions/" + s.getId() + "/assets/contact-sheet");
+        mvc.perform(get(response.contactSheetUrl()).header("Authorization", token(Role.PARTICIPANT)))
+                .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"));
+        auth("other", Role.PARTICIPANT);
+        assertThatThrownBy(() -> submissionService.readAsset(s.getId(), "contact-sheet", storage)).hasMessageContaining("Không tìm");
+    }
+    @Test void negativeUploadDoesNotExposeProviderUrl() throws Exception {
+        var s = submission();
+        submissionService.replaceAsset(s.getId(), "negative", image());
+        assertThat(s.getNegativeUrl()).isNull();
+        assertThat(submissionService.get(s.getId()).negativeUrls()).containsExactly("/api/submissions/" + s.getId() + "/assets/negative");
+        assertThat(submissionService.readAsset(s.getId(), "negative", storage)).isNotNull();
+    }
+    @Test void evidenceMutationRequiresOwnerAndPending() throws Exception {
+        var s = submission();
+        auth("other", Role.PARTICIPANT);
+        assertThatThrownBy(() -> submissionService.replaceAsset(s.getId(), "negative", image())).hasMessageContaining("Không tìm");
+        auth(owner, Role.PARTICIPANT);
+        s.setStatus(SubmissionStatus.VERIFIED); submissions.flush();
+        assertThatThrownBy(() -> submissionService.deleteAsset(s.getId(), "negative")).hasMessageContaining("PENDING");
+    }
+    @Test void requestedEvidenceCannotBeOverwrittenThroughAssetApi() throws Exception {
+        var s = submission(); organizer();
+        submissionService.requestEvidence(s.getId(), new VerificationReasonRequest("proof"));
+        auth(owner, Role.PARTICIPANT);
+        assertThatThrownBy(() -> submissionService.replaceAsset(s.getId(), "contact-sheet", image())).hasMessageContaining("xác minh");
+        assertThatThrownBy(() -> submissionService.deleteAsset(s.getId(), "negative")).hasMessageContaining("xác minh");
+    }
+    @Test void evidenceReplacementAndRemovalKeepOldUntilCommit() throws Exception {
+        var s = submission();
+        submissionService.replaceAsset(s.getId(), "contact-sheet", image());
+        String old = s.getContactSheetPublicId();
+        submissionService.replaceAsset(s.getId(), "contact-sheet", image());
+        assertThat(s.getContactSheetPublicId()).isNotEqualTo(old);
+        submissionService.deleteAsset(s.getId(), "contact-sheet");
+        assertThat(s.getContactSheetPublicId()).isNull();
+        verify(storage, never()).delete(any());
+    }
+    @Test void evidenceCloudFailurePreservesExistingAsset() throws Exception {
+        var s = submission(); s.setContactSheetPublicId("old"); submissions.flush();
+        when(storage.uploadPrivate(any())).thenThrow(new Tv3Exception(502, "cloud"));
+        assertThatThrownBy(() -> submissionService.replaceAsset(s.getId(), "contact-sheet", image())).hasMessageContaining("cloud");
+        assertThat(s.getContactSheetPublicId()).isEqualTo("old");
+        verify(storage, never()).delete(any());
+    }
+    @Test void invalidEvidenceNeverReachesCloud() {
+        var s = submission();
+        assertThatThrownBy(() -> submissionService.replaceAsset(s.getId(), "negative",
+                new MockMultipartFile("file", "x.png", "image/png", new byte[] {1,2})))
+                .isInstanceOf(Tv3Exception.class);
+        verify(storage, never()).uploadPrivate(any());
+    }
+    @Test void anonymousCannotReadEvidenceEvenWhenVerified() throws Exception {
+        var s = submission(); s.setStatus(SubmissionStatus.VERIFIED);
+        s.setNegativePublicId("filmcontest-tv3/private/" + UUID.randomUUID()); submissions.flush();
+        SecurityContextHolder.clearContext();
+        mvc.perform(get("/api/submissions/" + s.getId() + "/assets/negative")).andExpect(status().isUnauthorized());
+    }
+    @Test void organizerMustManageContestToReadEvidence() throws Exception {
+        var s = submission(); s.setContactSheetPublicId("filmcontest-tv3/private/" + UUID.randomUUID()); submissions.flush();
+        organizer(); doThrow(new Tv3Exception(403, "denied")).when(contests).lockManagement(eq("1"), any());
+        assertThatThrownBy(() -> submissionService.readAsset(s.getId(), "contact-sheet", storage)).hasMessageContaining("denied");
+        verify(storage, never()).readPrivate(any());
+    }
+    @Test void oldPublicNegativeRequiresExplicitMigration() {
+        var s = submission(); s.setNegativeUrl("https://example.invalid/legacy");
+        s.setNegativePublicId("filmcontest-tv3/" + UUID.randomUUID()); submissions.flush();
+        assertThat(submissionService.get(s.getId()).negativeUrls()).noneMatch(x -> x.contains("example.invalid"));
+        assertThatThrownBy(() -> submissionService.readAsset(s.getId(), "negative", storage)).hasMessageContaining("di trú");
+        verify(storage, never()).readPrivate(any());
+    }
+    @Test void scanCannotBeChangedOrRemovedWhileInPortfolio() throws Exception {
+        var f = frame(true); String id = portfolio(PortfolioVisibility.PRIVATE); portfolios.add(id, f.getId());
+        assertThatThrownBy(() -> scans.upload(f.getFilmRoll().getId(), f.getId(), image())).hasMessageContaining("Portfolio");
+        assertThatThrownBy(() -> scans.delete(f.getFilmRoll().getId(), f.getId())).hasMessageContaining("tham chiếu");
+        assertThatThrownBy(() -> frameService.update(f.getFilmRoll().getId(), f.getId(), new FrameRequest(2, null))).hasMessageContaining("Portfolio");
+    }
+    @Test void scanDeleteRequiresOwnerAndMatchingRoll() {
+        var f = frame(true);
+        assertThatThrownBy(() -> scans.delete(roll(), f.getId())).hasMessageContaining("Không tìm");
+        auth("other", Role.PARTICIPANT);
+        assertThatThrownBy(() -> scans.delete(f.getFilmRoll().getId(), f.getId())).hasMessageContaining("Không tìm");
+    }
+    @Test void unusedScanCanBeRemovedWithoutDeletingFrame() {
+        var f = frame(true); scans.delete(f.getFilmRoll().getId(), f.getId());
+        assertThat(frames.findById(f.getId())).isPresent(); assertThat(f.getScanPublicId()).isNull();
+        verify(storage, never()).delete(any());
+    }
+    @Test void submissionReferencedScanCannotBeDeleted() {
+        var f = frame(true); var s = submission(); s.setFrame(f); submissions.flush();
+        assertThatThrownBy(() -> scans.delete(f.getFilmRoll().getId(), f.getId())).hasMessageContaining("tham chiếu");
+    }
+    @Test void deletingSubmissionNeverDeletesSharedScan() {
+        var f = frame(true); var s = submission(); s.setFrame(f); s.setImagePublicId(f.getScanPublicId()); submissions.flush();
+        submissionService.delete(s.getId());
+        assertThat(frames.findById(f.getId()).orElseThrow().getScanPublicId()).isNotNull();
+        verify(storage, never()).delete(any());
+        assertThat(org.springframework.transaction.support.TransactionSynchronizationManager.getSynchronizations()).isEmpty();
+    }
+    @Test void verifiedReusedImageIsPublicButPendingImageIsNot() {
+        var s = submission(); s.setImagePublicId("filmcontest-tv3/private/" + UUID.randomUUID()); submissions.flush();
+        SecurityContextHolder.clearContext();
+        assertThatThrownBy(() -> submissionService.readAsset(s.getId(), "image", storage)).hasMessageContaining("đăng nhập");
+        auth(owner, Role.PARTICIPANT); s.setStatus(SubmissionStatus.VERIFIED); submissions.flush();
+        SecurityContextHolder.clearContext();
+        assertThat(submissionService.readAsset(s.getId(), "image", storage)).isNotNull();
+    }
     @Test
     void submissionCreateAndUpdateValidateCatalogAndKeepSnapshot() throws Exception {
         MasterDataItem brand = null;
@@ -111,6 +296,8 @@ class P01IntegrationTest {
 
     @BeforeEach
     void setup() {
+        // Callback rollback của test trước chạy sau reset mock; tách lịch sử tương tác giữa các test.
+        clearInvocations(storage);
         owner = UUID.randomUUID().toString();
         auth(owner, Role.PARTICIPANT);
         when(storage.uploadPrivate(any()))

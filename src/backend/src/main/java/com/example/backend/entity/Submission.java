@@ -135,6 +135,12 @@ public class Submission extends BaseEntity {
         this.imagePublicId = value;
     }
 
+    @Column(length = 255)
+    private String contactSheetPublicId;
+
+    public String getContactSheetPublicId() { return contactSheetPublicId; }
+    public void setContactSheetPublicId(String value) { contactSheetPublicId = value; }
+
     public String getNegativeUrl() {
         return negativeUrl;
     }

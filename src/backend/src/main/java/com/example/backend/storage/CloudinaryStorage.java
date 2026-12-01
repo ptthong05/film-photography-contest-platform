@@ -19,12 +19,20 @@ public class CloudinaryStorage implements ImageStorage {
                     "filmcontest-tv3/(private/)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}");
     private final Cloudinary cloud;
     private final boolean configured;
+    private long maxBytes = 20971520;
+
+    public CloudinaryStorage(String name, String key, String secret) {
+        this(name, key, secret, 20971520);
+    }
 
     @org.springframework.beans.factory.annotation.Autowired
     public CloudinaryStorage(
             @Value("${tv3.cloudinary.cloud-name:}") String name,
             @Value("${tv3.cloudinary.api-key:}") String key,
-            @Value("${tv3.cloudinary.api-secret:}") String secret) {
+            @Value("${tv3.cloudinary.api-secret:}") String secret,
+            @Value("${tv3.upload.max-bytes:20971520}") long maxBytes) {
+        if (maxBytes < 1 || maxBytes >= Integer.MAX_VALUE) throw new IllegalArgumentException("Giới hạn ảnh không hợp lệ");
+        this.maxBytes = maxBytes;
         configured = !name.isBlank() && !key.isBlank() && !secret.isBlank();
         cloud =
                 new Cloudinary(
@@ -169,8 +177,8 @@ public class CloudinaryStorage implements ImageStorage {
                         || !java.util.Set.of("image/jpeg", "image/png", "image/tiff", "image/webp")
                                 .contains(type))
                     throw new IOException("Không đọc được ảnh private");
-                byte[] bytes = body.readNBytes(20971521);
-                if (bytes.length > 20971520) throw new IOException("Ảnh quá lớn");
+                byte[] bytes = body.readNBytes((int) maxBytes + 1);
+                if (bytes.length > maxBytes) throw new IOException("Ảnh quá lớn");
                 return new StoredImage(bytes, type);
             }
         } catch (InterruptedException e) {

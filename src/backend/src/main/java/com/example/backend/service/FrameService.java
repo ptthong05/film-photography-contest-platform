@@ -83,6 +83,7 @@ public class FrameService {
         FilmRoll r = rolls.owned(rollId);
         Frame f = frame(rollId, id);
         unused(id);
+        if (frames.isInPortfolio(id)) throw new Tv3Exception(409, "Frame đang thuộc Portfolio");
         validate(r, q, f);
         f.setFrameNumber(q.frameNumber());
         f.setNotes(q.notes());

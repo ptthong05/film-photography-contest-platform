@@ -55,6 +55,11 @@ public class FilmRollService {
                         .toList());
     }
 
+    /** Gọi sau owned đã khóa cuộn để tránh dùng Frame cũ trong persistence context. */
+    void refreshFrame(com.example.backend.entity.Frame frame) {
+        entityManager.refresh(frame);
+    }
+
     public List<FilmRollResponse> list() {
         return rolls.findByParticipantId(actors.require(PARTICIPANT).id()).stream()
                 .map(this::response)

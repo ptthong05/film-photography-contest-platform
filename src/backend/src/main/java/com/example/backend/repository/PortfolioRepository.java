@@ -11,6 +11,8 @@ import org.springframework.data.repository.query.Param;
 import java.util.*;
 
 public interface PortfolioRepository extends JpaRepository<Portfolio, String> {
+    boolean existsByFramesId(String frameId);
+
     List<Portfolio> findByParticipantId(String id);
 
     boolean existsByVisibilityAndFramesId(PortfolioVisibility visibility, String frameId);
