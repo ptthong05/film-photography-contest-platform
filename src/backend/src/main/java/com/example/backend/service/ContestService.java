@@ -107,6 +107,15 @@ public class ContestService {
         contest.setStartDate(request.getStartDate());
         contest.setEndDate(request.getEndDate());
         contest.setRegistrationDeadline(request.getRegistrationDeadline());
+        contest.setJudgingEndDate(request.getJudgingEndDate());
+        contest.setResultsDate(request.getResultsDate());
+        contest.setRules(request.getRules());
+        contest.setTags(request.getTags());
+        contest.setCriteriaJson(request.getCriteriaJson());
+        contest.setMaxPhotosPerPerson(
+                request.getMaxPhotosPerPerson() != null ? request.getMaxPhotosPerPerson() : 3);
+        contest.setPrizesJson(request.getPrizesJson());
+        contest.setJudgeIdsJson(request.getJudgeIdsJson());
 
         if (request.getCategoryId() != null) {
             Category category = categoryRepository.findById(request.getCategoryId())
@@ -154,6 +163,14 @@ public class ContestService {
         response.setStartDate(contest.getStartDate());
         response.setEndDate(contest.getEndDate());
         response.setRegistrationDeadline(contest.getRegistrationDeadline());
+        response.setJudgingEndDate(contest.getJudgingEndDate());
+        response.setResultsDate(contest.getResultsDate());
+        response.setRules(contest.getRules());
+        response.setTags(contest.getTags());
+        response.setCriteriaJson(contest.getCriteriaJson());
+        response.setMaxPhotosPerPerson(contest.getMaxPhotosPerPerson());
+        response.setPrizesJson(contest.getPrizesJson());
+        response.setJudgeIdsJson(contest.getJudgeIdsJson());
         response.setStatus(contest.getStatus());
         response.setCreatedAt(contest.getCreatedAt());
         return response;

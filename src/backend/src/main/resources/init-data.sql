@@ -55,6 +55,28 @@ INSERT IGNORE INTO contests (id, title, description, banner_url, organizer, cate
 (9, 'New Year on Film', 'Ghi lại những khoảnh khắc đầu năm mới, lễ hội và sum vầy bằng máy ảnh cơ học.', 'https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?auto=format&fit=crop&w=600&q=80', 'Urban Film Club', 1, '2027-01-01 00:00:00', '2027-03-31 23:59:59', '2027-03-20 23:59:59', 'UPCOMING', NOW()),
 (10, 'Spring Film Diary', 'Nhật ký mùa xuân qua từng khung hình analog tươi sáng.', 'https://images.unsplash.com/photo-1448375240586-882707db888b?auto=format&fit=crop&w=600&q=80', 'Green Frames', 4, '2026-02-01 00:00:00', '2026-04-30 23:59:59', '2026-04-20 23:59:59', 'ENDED', NOW());
 
+-- Cập nhật đầy đủ dữ liệu chi tiết cuộc thi (khớp Form Tạo cuộc thi của Organizer)
+UPDATE contests SET
+  judging_end_date = DATE_ADD(end_date, INTERVAL 10 DAY),
+  results_date = DATE_ADD(end_date, INTERVAL 15 DAY),
+  rules = 'Bắt buộc chụp bằng máy ảnh cơ học hoặc máy phim analog dùng cuộn phim hóa chất thật. Giữ lại cuộn phim âm bản gốc (negative) để Hội đồng giám khảo và Ban tổ chức đối chiếu khi xét giải. Nghiêm cấm sử dụng ảnh do AI tạo sinh hoặc can thiệp kỹ thuật số sai lệch thực tế.',
+  criteria_json = '["Bố cục & Ánh sáng (30%)","Cảm xúc & Kể chuyện (30%)","Xử lý phòng tối & Grain (20%)","Sáng tạo & Độc bản (20%)"]',
+  max_photos_per_person = 3,
+  prizes_json = '[{"name":"Giải Nhất (Grand Prize)","reward":"25.000.000 VNĐ + Leica M6"},{"name":"Giải Nhì (Second Prize)","reward":"12.000.000 VNĐ + 20 cuộn film"},{"name":"Giải Ba (Third Prize)","reward":"6.000.000 VNĐ + 10 cuộn film"},{"name":"Giải Khuyến Khích","reward":"2.000.000 VNĐ + Voucher Lab"}]',
+  judge_ids_json = '["u-judge-01","u-judge-02"]'
+WHERE rules IS NULL OR prizes_json IS NULL;
+
+UPDATE contests SET tags = '["Đời sống","Chân dung"]' WHERE id = 1;
+UPDATE contests SET tags = '["Đường phố","Kiến trúc"]' WHERE id = 2;
+UPDATE contests SET tags = '["Chân dung","Nghệ thuật"]' WHERE id = 3;
+UPDATE contests SET tags = '["Thiên nhiên","Phong cảnh"]' WHERE id = 4;
+UPDATE contests SET tags = '["Đen trắng","Đời sống"]' WHERE id = 5;
+UPDATE contests SET tags = '["Phong cảnh","Thiên nhiên"]' WHERE id = 6;
+UPDATE contests SET tags = '["Đời sống"]' WHERE id = 7;
+UPDATE contests SET tags = '["Chân dung"]' WHERE id = 8;
+UPDATE contests SET tags = '["Đời sống","Đường phố"]' WHERE id = 9;
+UPDATE contests SET tags = '["Thiên nhiên","Phong cảnh"]' WHERE id = 10;
+
 -- Dữ liệu Vòng thi
 INSERT IGNORE INTO rounds (id, contest_id, name, round_order, start_date, end_date, description, created_at) VALUES
 (1, 1, 'Vòng sơ loại & Đối chiếu âm bản', 1, '2026-09-01 00:00:00', '2026-10-15 23:59:59', 'Kiểm tra thông số phim và chất lượng âm bản', NOW()),
