@@ -50,7 +50,7 @@ class SubmissionServiceTest {
                         validator,
                         images,
                         em,
-                        mock(ManualVerification.class));
+                        mock(ManualVerification.class), mock(MetadataValidation.class));
         s = new Submission();
         s.setParticipantId("owner");
         s.setContestId("contest");

@@ -43,6 +43,33 @@ import javax.imageio.ImageIO;
 @EnabledIfEnvironmentVariable(named = "TV3_TEST_MYSQL_URL", matches = ".+")
 class P01IntegrationTest {
     @Test
+    void submissionCreateAndUpdateValidateCatalogAndKeepSnapshot() throws Exception {
+        MasterDataItem brand = null;
+        for (var entry : List.of(
+                Map.entry(MasterDataType.FILM_BRAND, "Kodak"),
+                Map.entry(MasterDataType.FILM_STOCK, "Gold"),
+                Map.entry(MasterDataType.FILM_FORMAT, "35mm"),
+                Map.entry(MasterDataType.CAMERA, "Canon"),
+                Map.entry(MasterDataType.LENS, "50mm"),
+                Map.entry(MasterDataType.LAB, "Lab"))) {
+            var item = new MasterDataItem(); item.setType(entry.getKey()); item.setName(entry.getValue());
+            item.setNormalizedName(entry.getValue().toLowerCase(Locale.ROOT)); item.setActive(true);
+            item.setScope(entry.getKey() == MasterDataType.FILM_STOCK ? brand.getId() : "");
+            if (entry.getKey() == MasterDataType.FILM_STOCK) item.setBrand(brand);
+            item = catalogRepo.saveAndFlush(item);
+            if (entry.getKey() == MasterDataType.FILM_BRAND) brand = item;
+        }
+        when(contests.lockParticipation(anyString(), anyString(), anyString(), any())).thenReturn(10);
+        when(storage.upload(any())).thenReturn(new ImageStorage.Asset("https://example.invalid/photo", "asset"));
+        var created = submissionService.create(P02MetadataTest.request(6400, "1"), image(), null);
+        var edited = submissionService.update(created.id(), P02MetadataTest.request(25, "2"), null, null);
+        assertThat(submissions.findById(edited.id()).orElseThrow().getMetadata().getIso()).isEqualTo(25);
+        brand.setActive(false); catalogRepo.flush();
+        assertThatThrownBy(() -> submissionService.update(created.id(), P02MetadataTest.request(25, "2"), null, null))
+                .hasMessageContaining("FILM_BRAND");
+        assertThat(submissionService.get(created.id()).metadata().getFilmBrand()).isEqualTo("Kodak");
+    }
+    @Test
     void providedEvidenceAlsoLocksArtworkAgainstLaterChanges() throws Exception {
         Submission s = submission();
         organizer();

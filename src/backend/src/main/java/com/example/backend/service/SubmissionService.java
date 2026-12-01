@@ -31,6 +31,7 @@ public class SubmissionService {
     private final TransactionalImages images;
     private final jakarta.persistence.EntityManager entityManager;
     private final ManualVerification verification;
+    private final MetadataValidation metadataValidation;
 
     public SubmissionService(
             SubmissionRepository s,
@@ -41,7 +42,7 @@ public class SubmissionService {
             ImageValidator v,
             TransactionalImages i,
             jakarta.persistence.EntityManager entityManager,
-            ManualVerification verification) {
+            ManualVerification verification, MetadataValidation metadataValidation) {
         submissions = s;
         frames = f;
         rolls = r;
@@ -51,6 +52,7 @@ public class SubmissionService {
         images = i;
         this.entityManager = entityManager;
         this.verification = verification;
+        this.metadataValidation = metadataValidation;
     }
 
     /**
@@ -68,6 +70,7 @@ public class SubmissionService {
         if (limit < 1
                 || submissions.countByContestIdAndParticipantId(q.contestId(), a.id()) >= limit)
             throw new Tv3Exception(409, "Đã đạt giới hạn bài dự thi");
+        metadataValidation.validate(q);
         Frame frame = linked(q);
         if (frame != null && submissions.existsByFrameId(frame.getId()))
             throw new Tv3Exception(409, "Frame đã được nộp");
@@ -119,6 +122,7 @@ public class SubmissionService {
         owned(initial, a);
         if (!Objects.equals(initial.getContestId(), q.contestId()))
             throw new Tv3Exception(409, "Không được chuyển bài sang cuộc thi khác");
+        metadataValidation.validateFields(q);
         ports.contests()
                 .lockParticipation(initial.getContestId(), a.id(), q.category(), Instant.now());
         Frame frame = linked(q); // Khóa cuộn trước bài để giữ thứ tự khóa.
@@ -132,6 +136,7 @@ public class SubmissionService {
                 frame == null ? null : frame.getId(),
                 s.getFrame() == null ? null : s.getFrame().getId()))
             throw new Tv3Exception(409, "Không đổi Frame của bài đã nộp");
+        metadataValidation.validate(q);
         byte[] main = file == null ? null : validator.validate(file);
         byte[] neg = negative == null ? null : validator.validate(negative);
         apply(s, q, frame);

@@ -5,6 +5,8 @@ import com.example.backend.enums.SubmissionStatus;
 import jakarta.persistence.*;
 
 @Entity
+// Snapshot nằm trong bảng phụ cùng vòng đời Submission, độc lập với danh mục.
+@SecondaryTable(name = "film_metadata", pkJoinColumns = @PrimaryKeyJoinColumn(name = "submission_id"))
 @Table(
         name = "submissions",
         uniqueConstraints =

@@ -11,6 +11,8 @@ import org.springframework.data.repository.query.Param;
 import java.util.*;
 
 public interface MasterDataRepository extends JpaRepository<MasterDataItem, String> {
+    Optional<MasterDataItem> findByTypeAndScopeAndNormalizedName(MasterDataType type, String scope, String normalizedName);
+
     List<MasterDataItem> findByTypeOrderByNameAsc(MasterDataType type);
 
     boolean existsByTypeAndScopeAndNormalizedNameAndIdNot(

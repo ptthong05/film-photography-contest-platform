@@ -128,7 +128,8 @@ class MySqlPersistenceTest {
                         mock(TransactionalImages.class),
                         entityManager,
                         org.mockito.Mockito.mock(
-                                com.example.backend.service.ManualVerification.class));
+                                com.example.backend.service.ManualVerification.class),
+                        mock(com.example.backend.service.MetadataValidation.class));
         var q = MetadataTest.valid();
         var edited =
                 new SubmissionRequest(
@@ -395,7 +396,8 @@ class MySqlPersistenceTest {
                                 com.example.backend.storage.TransactionalImages.class),
                         entityManager,
                         org.mockito.Mockito.mock(
-                                com.example.backend.service.ManualVerification.class));
+                                com.example.backend.service.ManualVerification.class),
+                        mock(com.example.backend.service.MetadataValidation.class));
         var pool = Executors.newFixedThreadPool(2);
         Callable<Integer> review =
                 () -> {
