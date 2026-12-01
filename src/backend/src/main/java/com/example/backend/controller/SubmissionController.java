@@ -60,7 +60,8 @@ public class SubmissionController {
         return ResponseEntity.noContent().build();
     }
 
-    @PatchMapping("/{id}/status")
+    /** Hai đường dẫn dùng chung nghiệp vụ, khóa và lịch sử; giữ /status cho client cũ. */
+    @PatchMapping({"/{id}/status", "/{id}/review"})
     public SubmissionResponse review(
             @PathVariable String id, @Valid @RequestBody SubmissionStatusRequest q) {
         return service.review(id, q);

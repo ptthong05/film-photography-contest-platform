@@ -42,6 +42,125 @@ import javax.imageio.ImageIO;
 @Transactional
 @EnabledIfEnvironmentVariable(named = "TV3_TEST_MYSQL_URL", matches = ".+")
 class P01IntegrationTest {
+    @Test void reviewAliasAndLegacyEndpointUseSameDecisionAndAudit() throws Exception {
+        var a = submission(); var b = submission();
+        for (var entry : Map.of(a.getId(), "review", b.getId(), "status").entrySet()) {
+            mvc.perform(patch("/api/submissions/" + entry.getKey() + "/" + entry.getValue())
+                    .header("Authorization", token(Role.ORGANIZER)).contentType("application/json")
+                    .content("{\"status\":\"VERIFIED\"}"))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("VERIFIED"));
+            var saved = submissions.findById(entry.getKey()).orElseThrow();
+            assertThat(saved.getReviewedBy()).isEqualTo(owner);
+            assertThat(saved.getReviewedAt()).isNotNull();
+            assertThat(events.findBySubmissionIdOrderByCreatedAtAscIdAsc(entry.getKey())).hasSize(1);
+        }
+        mvc.perform(patch("/api/submissions/" + a.getId() + "/status")
+                .header("Authorization", token(Role.ORGANIZER)).contentType("application/json")
+                .content("{\"status\":\"REJECTED\",\"reason\":\"again\"}"))
+                .andExpect(status().isConflict());
+        assertThat(events.findBySubmissionIdOrderByCreatedAtAscIdAsc(a.getId())).hasSize(1);
+    }
+    @Test void aliasChecksOrganizerAndRejectionReason() throws Exception {
+        var s = submission();
+        mvc.perform(patch("/api/submissions/" + s.getId() + "/review")
+                .header("Authorization", token(Role.PARTICIPANT)).contentType("application/json")
+                .content("{\"status\":\"VERIFIED\"}")).andExpect(status().isForbidden());
+        mvc.perform(patch("/api/submissions/" + s.getId() + "/review")
+                .header("Authorization", token(Role.ORGANIZER)).contentType("application/json")
+                .content("{\"status\":\"REJECTED\",\"reason\":\" \"}"))
+                .andExpect(status().isBadRequest());
+        assertThat(events.findBySubmissionIdOrderByCreatedAtAscIdAsc(s.getId())).isEmpty();
+    }
+    @Test void adminStillCannotBypassContestManagement() throws Exception {
+        var s = submission();
+        doThrow(new Tv3Exception(403, "ownership required")).when(contests).lockManagement(eq("1"), any());
+        mvc.perform(patch("/api/submissions/" + s.getId() + "/review")
+                .header("Authorization", token(Role.ADMIN)).contentType("application/json")
+                .content("{\"status\":\"VERIFIED\"}")).andExpect(status().isForbidden());
+        assertThat(events.findBySubmissionIdOrderByCreatedAtAscIdAsc(s.getId())).isEmpty();
+    }
+    @Test void historicalAiFlagsAreSnapshotNotLiveResult() {
+        var s = submission(); organizer();
+        when(ai.read(s.getId())).thenReturn(new AiVerificationReader.Snapshot(AiVerificationReader.State.SUCCEEDED, true, false));
+        submissionService.review(s.getId(), new SubmissionStatusRequest(SubmissionStatus.VERIFIED, null));
+        when(ai.read(s.getId())).thenReturn(new AiVerificationReader.Snapshot(AiVerificationReader.State.FAILED, null, null));
+        var history = submissionService.verificationHistory(s.getId()).get(0);
+        assertThat(history.aiState()).isEqualTo("SUCCEEDED");
+        assertThat(history.aiDuplicate()).isTrue(); assertThat(history.aiGenerated()).isFalse();
+        assertThat(s.getStatus()).isEqualTo(SubmissionStatus.VERIFIED);
+    }
+    @Test void unavailableAiKeepsUnknownFlagsInHistory() {
+        var s = submission(); organizer(); when(ai.read(s.getId())).thenThrow(new IllegalStateException("timeout"));
+        submissionService.review(s.getId(), new SubmissionStatusRequest(SubmissionStatus.REJECTED, "manual decision"));
+        var history = submissionService.verificationHistory(s.getId()).get(0);
+        assertThat(history.aiState()).isEqualTo("UNAVAILABLE");
+        assertThat(history.aiDuplicate()).isNull(); assertThat(history.aiGenerated()).isNull();
+    }
+    @Test
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
+    void reviewRollbackRestoresDecisionAndRemovesAudit() {
+        var s = submission(); organizer();
+        var tx = new org.springframework.transaction.support.TransactionTemplate(txManager);
+        assertThatThrownBy(() -> tx.execute(status -> {
+            submissionService.review(s.getId(), new SubmissionStatusRequest(SubmissionStatus.VERIFIED, null));
+            throw new IllegalStateException("force rollback");
+        })).hasMessageContaining("force rollback");
+        var saved = submissions.findById(s.getId()).orElseThrow();
+        assertThat(saved.getStatus()).isEqualTo(SubmissionStatus.PENDING);
+        assertThat(saved.getReviewedAt()).isNull(); assertThat(saved.getReviewedBy()).isNull();
+        assertThat(events.findBySubmissionIdOrderByCreatedAtAscIdAsc(s.getId())).isEmpty();
+    }
+    @Test
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
+    void evidenceRollbackRemovesNewCloudAssetAndAudit() throws Exception {
+        var s = submission(); organizer();
+        submissionService.requestEvidence(s.getId(), new VerificationReasonRequest("proof"));
+        auth(owner, Role.PARTICIPANT);
+        String asset = "filmcontest-tv3/private/" + UUID.randomUUID();
+        when(storage.uploadPrivate(any())).thenReturn(new ImageStorage.Asset("https://example.invalid/private", asset));
+        var tx = new org.springframework.transaction.support.TransactionTemplate(txManager);
+        byte[] bytes = image().getBytes();
+        assertThatThrownBy(() -> tx.execute(status -> {
+            submissionService.provideEvidence(s.getId(), new EvidenceNoteRequest("original"),
+                    new MockMultipartFile("file", "x.png", "image/png", bytes));
+            throw new IllegalStateException("force rollback");
+        })).hasMessageContaining("force rollback");
+        assertThat(submissions.findById(s.getId()).orElseThrow().getEvidenceState()).isEqualTo(EvidenceState.REQUESTED);
+        assertThat(events.findBySubmissionIdOrderByCreatedAtAscIdAsc(s.getId())).hasSize(1);
+        verify(storage).delete(asset);
+    }
+    @Test void historyHasNoUpdateOrDeleteBusinessApi() throws Exception {
+        var s = submission(); organizer();
+        submissionService.review(s.getId(), new SubmissionStatusRequest(SubmissionStatus.VERIFIED, null));
+        String path = "/api/submissions/" + s.getId() + "/verification-history";
+        mvc.perform(delete(path).header("Authorization", token(Role.ORGANIZER))).andExpect(status().isMethodNotAllowed());
+        mvc.perform(put(path).header("Authorization", token(Role.ORGANIZER))
+                .contentType("application/json").content("{}")).andExpect(status().isMethodNotAllowed());
+        assertThat(events.findBySubmissionIdOrderByCreatedAtAscIdAsc(s.getId())).hasSize(1);
+    }
+    @Test void mineAndDetailDoNotExposeAnotherParticipant() throws Exception {
+        var mine = submission(); String original = owner;
+        auth("other", Role.PARTICIPANT);
+        var foreign = new Submission(); foreign.setParticipantId("other"); foreign.setContestId("1");
+        foreign.setTitle("Other"); foreign.setCategory("Street"); foreign.setStatus(SubmissionStatus.PENDING);
+        foreign.setImageUrl("https://example.invalid/other"); foreign.setImagePublicId(UUID.randomUUID().toString());
+        submissions.saveAndFlush(foreign);
+        auth(original, Role.PARTICIPANT);
+        mvc.perform(get("/api/submissions/mine").header("Authorization", token(Role.PARTICIPANT)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].id").value(mine.getId()));
+        mvc.perform(get("/api/submissions/" + foreign.getId()).header("Authorization", token(Role.PARTICIPANT)))
+                .andExpect(status().isNotFound());
+    }
+    @Test void pendingDeletionUsesExistingDeadlineAndNoNewWithdrawalState() {
+        var s = submission();
+        doThrow(new Tv3Exception(409, "deadline")).when(contests).lockEditableContest(eq("1"), eq(owner), any());
+        assertThatThrownBy(() -> submissionService.delete(s.getId())).hasMessageContaining("deadline");
+        assertThat(submissions.findById(s.getId())).isPresent();
+        doNothing().when(contests).lockEditableContest(eq("1"), eq(owner), any());
+        submissionService.delete(s.getId());
+        assertThat(submissions.findById(s.getId())).isEmpty();
+    }
     @Test void createCanReuseScanWithoutCloudUploadAndKeepsUniqueFrame() throws Exception {
         MasterDataItem brand = null;
         for (var entry : List.of(

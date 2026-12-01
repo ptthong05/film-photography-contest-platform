@@ -17,7 +17,9 @@ public record VerificationEventResponse(
         EvidenceState toEvidence,
         String aiState,
         Instant createdAt,
-        String evidencePath) {
+        String evidencePath,
+        Boolean aiDuplicate,
+        Boolean aiGenerated) {
     public static VerificationEventResponse from(VerificationEvent e) {
         return new VerificationEventResponse(
                 e.getId(),
@@ -37,6 +39,8 @@ public record VerificationEventResponse(
                                 + e.getSubmission().getId()
                                 + "/verification-history/"
                                 + e.getId()
-                                + "/evidence");
+                                + "/evidence",
+                e.getAiDuplicate(),
+                e.getAiGenerated());
     }
 }

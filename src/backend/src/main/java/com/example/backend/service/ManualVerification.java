@@ -77,7 +77,11 @@ public class ManualVerification {
         e.setToStatus(status);
         e.setFromEvidence(s.getEvidenceState());
         e.setToEvidence(evidence);
-        e.setAiState(ai(s.getId()).state().name());
+        // Đọc provider một lần để state và flags cùng thuộc một snapshot, không quyết định thay người duyệt.
+        var snapshot = ai(s.getId());
+        e.setAiState(snapshot.state().name());
+        e.setAiDuplicate(snapshot.duplicate());
+        e.setAiGenerated(snapshot.aiGenerated());
         e.setEvidencePublicId(asset);
         events.saveAndFlush(e);
     }

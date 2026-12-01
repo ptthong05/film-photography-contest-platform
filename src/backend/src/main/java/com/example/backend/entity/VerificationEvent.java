@@ -46,6 +46,15 @@ public class VerificationEvent extends BaseEntity {
     @Column(nullable = false, length = 24)
     private String aiState;
 
+    // Snapshot nullable: null là chưa có kết luận, không được suy thành false.
+    private Boolean aiDuplicate;
+    private Boolean aiGenerated;
+
+    public Boolean getAiDuplicate() { return aiDuplicate; }
+    public void setAiDuplicate(Boolean value) { aiDuplicate = value; }
+    public Boolean getAiGenerated() { return aiGenerated; }
+    public void setAiGenerated(Boolean value) { aiGenerated = value; }
+
     @Column(length = 255)
     private String evidencePublicId;
 

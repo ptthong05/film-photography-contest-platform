@@ -16,6 +16,16 @@ import org.springframework.web.multipart.MaxUploadSizeExceededException;
 @RestControllerAdvice
 @Order(-10)
 public class Tv3ExceptionHandler {
+    /** Sai HTTP method phải trả 405 và Allow, không bị handler tổng quát đổi thành lỗi máy chủ 500. */
+    @ExceptionHandler(org.springframework.web.HttpRequestMethodNotSupportedException.class)
+    public ResponseEntity<ErrorResponse> methodNotAllowed(
+            org.springframework.web.HttpRequestMethodNotSupportedException e) {
+        var methods = e.getSupportedHttpMethods();
+        var response = ResponseEntity.status(405);
+        if (methods != null) response.allow(methods.toArray(org.springframework.http.HttpMethod[]::new));
+        return response.body(new ErrorResponse("Phương thức HTTP không được hỗ trợ"));
+    }
+
     @ExceptionHandler(Tv3Exception.class)
     public ResponseEntity<ErrorResponse> business(Tv3Exception e) {
         return response(e.status(), e.getMessage());
