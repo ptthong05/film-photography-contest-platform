@@ -1,3 +1,5 @@
+import { articleService, renderArticleContent, type ApiArticle } from '../../../../services/articleService';
+
 export interface ArticleAuthor {
   name: string;
   avatar: string;
@@ -225,50 +227,77 @@ export const ARTICLES_DATA: Record<string, ArticleItem> = {
 
 export const ALL_ARTICLES_LIST: ArticleItem[] = Object.values(ARTICLES_DATA);
 
-export const CUSTOM_ARTICLES_KEY = 'filmcontest_custom_articles_v1';
+const DEFAULT_COVER = 'https://images.unsplash.com/photo-1516035069371-29a1b244cc32?auto=format&fit=crop&w=1200&q=80';
+const DEFAULT_CATEGORY = 'Góc nhìn giám khảo';
 
-export function getCustomArticles(): ArticleItem[] {
-  if (typeof window === 'undefined') return [];
-  try {
-    const raw = localStorage.getItem(CUSTOM_ARTICLES_KEY);
-    if (!raw) return [];
-    const list = JSON.parse(raw);
-    return Array.isArray(list) ? list : [];
-  } catch {
-    return [];
-  }
+/** Id của bài lấy từ server có tiền tố để không trùng id bài mẫu */
+export const SERVER_ARTICLE_PREFIX = 'db-';
+
+/** Ảnh chữ cái đầu tạo tại chỗ khi tác giả chưa có ảnh đại diện */
+function initialAvatar(name: string): string {
+  const letter = (name.trim()[0] || 'G').toUpperCase().replace(/[<>&"']/g, '');
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80"><rect width="80" height="80" fill="#2563eb"/><text x="50%" y="50%" dy=".35em" text-anchor="middle" font-family="Arial" font-size="36" font-weight="700" fill="#fff">${letter}</text></svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
 
-export function saveCustomArticle(article: ArticleItem): void {
-  const current = getCustomArticles();
-  const existingIdx = current.findIndex((a) => a.id === article.id);
-  if (existingIdx >= 0) {
-    current[existingIdx] = article;
-  } else {
-    current.unshift(article);
-  }
-  localStorage.setItem(CUSTOM_ARTICLES_KEY, JSON.stringify(current));
-  window.dispatchEvent(new Event('filmcontest:articles-updated'));
-  window.dispatchEvent(new Event('storage'));
+function formatArticleDate(value: string | null): string {
+  return value ? new Date(value).toLocaleDateString('vi-VN') : '';
 }
 
-export function deleteCustomArticle(id: string): void {
-  const current = getCustomArticles().filter((a) => a.id !== id);
-  localStorage.setItem(CUSTOM_ARTICLES_KEY, JSON.stringify(current));
-  window.dispatchEvent(new Event('filmcontest:articles-updated'));
-  window.dispatchEvent(new Event('storage'));
+export function toArticleItem(api: ApiArticle): ArticleItem {
+  const { html, toc } = renderArticleContent(api.content);
+  const authorName = api.authorName || 'Giám khảo';
+  return {
+    id: `${SERVER_ARTICLE_PREFIX}${api.id}`,
+    title: api.title,
+    date: formatArticleDate(api.publishedAt ?? api.createdAt),
+    image: api.coverImage || DEFAULT_COVER,
+    category: api.category || DEFAULT_CATEGORY,
+    readTime: api.readTime || '5 phút đọc',
+    excerpt: api.summary || '',
+    // Chưa đếm lượt xem/thích trên server
+    views: 0,
+    likes: 0,
+    author: {
+      name: authorName,
+      avatar: api.authorAvatar || initialAvatar(authorName),
+      role: api.authorRole || 'Hội đồng Giám khảo FilmContest',
+    },
+    toc,
+    contentHtml: html,
+    tags: api.tags,
+  };
+}
+
+/** Bài đã xuất bản trên server; các trang trang chủ đọc đồng bộ từ đây, syncPublishedArticles() nạp lại */
+let publishedArticles: ArticleItem[] = [];
+let pendingSync: Promise<void> | null = null;
+
+/** Tải bài đã xuất bản rồi phát sự kiện để các trang đang mở vẽ lại; gọi trùng lúc thì dùng chung một request */
+export function syncPublishedArticles(): Promise<void> {
+  if (!pendingSync) {
+    pendingSync = articleService
+      .getPublished()
+      .then((items) => {
+        publishedArticles = items.map(toArticleItem);
+        window.dispatchEvent(new Event('filmcontest:articles-updated'));
+      })
+      .catch(() => {
+        // Backend tắt thì trang chủ vẫn hiện bài mẫu
+      })
+      .finally(() => {
+        pendingSync = null;
+      });
+  }
+  return pendingSync;
 }
 
 export function getAllUnifiedArticles(): ArticleItem[] {
-  const custom = getCustomArticles();
-  const customIds = new Set(custom.map((c) => c.id));
-  const base = ALL_ARTICLES_LIST.filter((a) => !customIds.has(a.id));
-  return [...custom, ...base];
+  return [...publishedArticles, ...ALL_ARTICLES_LIST];
 }
 
 export function getUnifiedArticleById(id: string): ArticleItem | undefined {
-  const custom = getCustomArticles();
-  const found = custom.find((a) => a.id === id);
+  const found = publishedArticles.find((a) => a.id === id);
   if (found) return found;
   return ARTICLES_DATA[id] || ALL_ARTICLES_LIST.find((a) => a.id === id);
 }

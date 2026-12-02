@@ -3,7 +3,7 @@ import type { Portal } from '../../../../types/portal';
 import { Navbar } from '../Navbar';
 import { Footer } from '../Footer';
 import type { ArticleItem } from './data';
-import { ARTICLES_DATA, ALL_ARTICLES_LIST, getUnifiedArticleById } from './data';
+import { ARTICLES_DATA, ALL_ARTICLES_LIST, getUnifiedArticleById, syncPublishedArticles } from './data';
 import {
   ChevronRight,
   Calendar,
@@ -45,6 +45,15 @@ export function ArticleDetailPage({
   onOpenAuth,
   onSelectPortal,
 }: ArticleDetailPageProps) {
+  // Mở thẳng link bài từ server khi chưa nạp danh sách: tải xong thì vẽ lại
+  const [, setArticlesVersion] = useState(0);
+  useEffect(() => {
+    const handleSync = () => setArticlesVersion((value) => value + 1);
+    window.addEventListener('filmcontest:articles-updated', handleSync);
+    void syncPublishedArticles();
+    return () => window.removeEventListener('filmcontest:articles-updated', handleSync);
+  }, []);
+
   const article: ArticleItem = getUnifiedArticleById(articleId) || ARTICLES_DATA[articleId] || ARTICLES_DATA['5-meo-chup-phim'];
 
   const [activeTocId, setActiveTocId] = useState<string>(article.toc[0]?.id || '');

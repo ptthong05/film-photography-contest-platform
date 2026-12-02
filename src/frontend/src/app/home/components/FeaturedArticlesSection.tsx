@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Newspaper, Calendar, ArrowRight } from 'lucide-react';
-import { getAllUnifiedArticles, type ArticleItem } from './articles/data';
+import { getAllUnifiedArticles, syncPublishedArticles, type ArticleItem } from './articles/data';
 
 export type { ArticleItem };
 
@@ -21,6 +21,8 @@ export function FeaturedArticlesSection({
     };
     window.addEventListener('filmcontest:articles-updated', handleSync);
     window.addEventListener('storage', handleSync);
+    // Nạp bài đã xuất bản từ server, xong sẽ phát filmcontest:articles-updated
+    void syncPublishedArticles();
     return () => {
       window.removeEventListener('filmcontest:articles-updated', handleSync);
       window.removeEventListener('storage', handleSync);

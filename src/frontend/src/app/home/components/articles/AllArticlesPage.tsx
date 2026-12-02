@@ -3,7 +3,7 @@ import type { Portal } from '../../../../types/portal';
 import { Navbar } from '../Navbar';
 import { Footer } from '../Footer';
 import type { ArticleItem } from './data';
-import { getAllUnifiedArticles } from './data';
+import { getAllUnifiedArticles, syncPublishedArticles } from './data';
 import {
   Search,
   Calendar,
@@ -42,6 +42,7 @@ export function AllArticlesPage({
     };
     window.addEventListener('filmcontest:articles-updated', handleSync);
     window.addEventListener('storage', handleSync);
+    void syncPublishedArticles();
     return () => {
       window.removeEventListener('filmcontest:articles-updated', handleSync);
       window.removeEventListener('storage', handleSync);

@@ -13,7 +13,10 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
+import jakarta.persistence.Lob;
 import jakarta.persistence.ManyToOne;
+import jakarta.persistence.PrePersist;
+import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
 
 @Entity
@@ -33,11 +36,24 @@ public class Article {
     @Column(nullable = false, columnDefinition = "LONGTEXT")
     private String content;
 
-    @Column(name = "cover_image", length = 500)
+    /** URL ảnh hoặc data URL của ảnh tải lên (chưa có kho ảnh cho bài viết) */
+    @Lob
+    @Column(name = "cover_image", columnDefinition = "MEDIUMTEXT")
     private String coverImage;
 
-    @Column(name = "author_id", nullable = false)
-    private Long authorId;
+    /** -> users.id (UUID) */
+    @Column(name = "author_id", nullable = false, length = 36)
+    private String authorId;
+
+    @Column(length = 80)
+    private String category;
+
+    /** Các tag phân cách bằng dấu phẩy */
+    @Column(length = 500)
+    private String tags;
+
+    @Column(name = "read_time", length = 30)
+    private String readTime;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "contest_id")
@@ -50,11 +66,23 @@ public class Article {
     @Column(name = "published_at")
     private LocalDateTime publishedAt;
 
-    @Column(name = "created_at", insertable = false, updatable = false)
+    @Column(name = "created_at", updatable = false)
     private LocalDateTime createdAt;
 
-    @Column(name = "updated_at", insertable = false, updatable = false)
+    @Column(name = "updated_at")
     private LocalDateTime updatedAt;
+
+    /** Cột ngày trong DB không có giá trị mặc định nên phải tự gán */
+    @PrePersist
+    void onCreate() {
+        createdAt = LocalDateTime.now();
+        updatedAt = createdAt;
+    }
+
+    @PreUpdate
+    void onUpdate() {
+        updatedAt = LocalDateTime.now();
+    }
 
     public Article() {
     }
@@ -99,11 +127,11 @@ public class Article {
         this.coverImage = coverImage;
     }
 
-    public Long getAuthorId() {
+    public String getAuthorId() {
         return authorId;
     }
 
-    public void setAuthorId(Long authorId) {
+    public void setAuthorId(String authorId) {
         this.authorId = authorId;
     }
 
@@ -145,5 +173,29 @@ public class Article {
 
     public void setUpdatedAt(LocalDateTime updatedAt) {
         this.updatedAt = updatedAt;
+    }
+
+    public String getCategory() {
+        return category;
+    }
+
+    public void setCategory(String category) {
+        this.category = category;
+    }
+
+    public String getTags() {
+        return tags;
+    }
+
+    public void setTags(String tags) {
+        this.tags = tags;
+    }
+
+    public String getReadTime() {
+        return readTime;
+    }
+
+    public void setReadTime(String readTime) {
+        this.readTime = readTime;
     }
 }

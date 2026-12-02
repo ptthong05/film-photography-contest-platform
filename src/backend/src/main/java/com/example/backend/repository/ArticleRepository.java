@@ -11,6 +11,6 @@ import com.example.backend.enums.ArticleStatus;
 @Repository
 public interface ArticleRepository extends JpaRepository<Article, Long> {
     List<Article> findByStatusOrderByPublishedAtDesc(ArticleStatus status);
-    List<Article> findByAuthorIdOrderByCreatedAtDesc(Long authorId);
+    List<Article> findByAuthorIdOrderByCreatedAtDesc(String authorId);
     List<Article> findByContestIdAndStatusOrderByPublishedAtDesc(Long contestId, ArticleStatus status);
 }
