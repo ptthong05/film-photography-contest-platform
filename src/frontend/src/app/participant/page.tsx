@@ -10,6 +10,9 @@ import { SubmitEntryForm } from './components/SubmitEntryForm';
 import { MyEntriesList } from './components/MyEntriesList';
 import { ResultsTab } from './components/ResultsTab';
 import { authService } from '../../services/authService';
+// === [TV2 - BẮT ĐẦU PHẦN THÊM MỚI] Nhập dịch vụ đăng ký cuộc thi thật ===
+import { registrationService } from '../../services/registrationService';
+// === [TV2 - KẾT THÚC PHẦN THÊM MỚI] ===
 
 interface ParticipantPageProps {
   onGoHome?: () => void;
@@ -92,6 +95,29 @@ export default function ParticipantPage({ onGoHome }: ParticipantPageProps) {
     }
   });
 
+  // === [TV2 - BẮT ĐẦU PHẦN THÊM MỚI] Tải danh sách cuộc thi đã đăng ký từ máy chủ ===
+  useEffect(() => {
+    const authUser = authService.getCurrentUser() as { id?: number | string } | null;
+    const numericUserId = Number(authUser?.id);
+    if (!authUser?.id || Number.isNaN(numericUserId)) return;
+
+    registrationService
+      .getRegistrationsByUser(numericUserId)
+      .then((items) => {
+        if (!Array.isArray(items)) return;
+        const activeIds = items
+          .filter((item) => item.status !== 'REJECTED')
+          .map((item) => String(item.contestId));
+        setRegisteredContestIds(activeIds);
+        localStorage.setItem('participant_registered_contests', JSON.stringify(activeIds));
+        localStorage.setItem('participant_registrations', JSON.stringify(activeIds));
+      })
+      .catch(() => {
+        // Giữ nguyên danh sách cục bộ nếu máy chủ chưa phản hồi
+      });
+  }, []);
+  // === [TV2 - KẾT THÚC PHẦN THÊM MỚI] ===
+
   useEffect(() => {
     const handleRegistrationChange = () => {
       try {
@@ -141,8 +167,9 @@ export default function ParticipantPage({ onGoHome }: ParticipantPageProps) {
   }, [isMobileMenuOpen]);
 
   const handleToggleRegister = (contestId: string) => {
+    const isAlreadyRegistered = registeredContestIds.includes(contestId);
     let updated: string[] = [];
-    if (registeredContestIds.includes(contestId)) {
+    if (isAlreadyRegistered) {
       updated = registeredContestIds.filter((id) => id !== contestId);
     } else {
       updated = [...registeredContestIds, contestId];
@@ -151,6 +178,24 @@ export default function ParticipantPage({ onGoHome }: ParticipantPageProps) {
     localStorage.setItem('participant_registered_contests', JSON.stringify(updated));
     localStorage.setItem('participant_registrations', JSON.stringify(updated));
     window.dispatchEvent(new Event('contestRegistrationChanged'));
+
+    // === [TV2 - BẮT ĐẦU PHẦN THÊM MỚI] Gửi yêu cầu đăng ký cuộc thi thật lên máy chủ ===
+    if (!isAlreadyRegistered) {
+      const authUser = authService.getCurrentUser() as { id?: number | string } | null;
+      const numericUserId = Number(authUser?.id);
+      const numericContestId = Number(contestId);
+      if (!Number.isNaN(numericUserId) && !Number.isNaN(numericContestId)) {
+        void registrationService
+          .registerForContest({
+            contestId: numericContestId,
+            userId: numericUserId,
+          })
+          .catch(() => {
+            // Giữ trạng thái cục bộ nếu người dùng chưa đăng nhập hoặc máy chủ tạm gián đoạn
+          });
+      }
+    }
+    // === [TV2 - KẾT THÚC PHẦN THÊM MỚI] ===
   };
 
   const handleNavigateTab = (tab: string) => {
