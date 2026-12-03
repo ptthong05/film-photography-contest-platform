@@ -13,9 +13,27 @@ public class TransactionalImages {
         this.storage = storage;
     }
 
+    /**
+     * Yêu cầu transaction đang hoạt động; upload thường rồi đăng ký thu hồi ảnh mới nếu DB rollback.
+     */
     public ImageStorage.Asset upload(byte[] bytes) {
         requireTransaction();
-        var asset = storage.upload(bytes);
+        return register(storage.upload(bytes));
+    }
+
+    /**
+     * Tương tự upload nhưng dùng provider private; áp dụng cho scan và bằng chứng mới của P01.
+     */
+    public ImageStorage.Asset uploadPrivate(byte[] bytes) {
+        requireTransaction();
+        return register(storage.uploadPrivate(bytes));
+    }
+
+    /**
+     * Đăng ký callback cho asset vừa upload: ROLLED_BACK thì xóa mới, COMMITTED thì giữ.
+     * UNKNOWN không được suy thành rollback vì DB có thể đã commit; giữ ảnh và log để đối soát.
+     */
+    private ImageStorage.Asset register(ImageStorage.Asset asset) {
         TransactionSynchronizationManager.registerSynchronization(
                 new TransactionSynchronization() {
                     @Override
@@ -25,13 +43,17 @@ public class TransactionalImages {
                             org.slf4j.LoggerFactory.getLogger(getClass())
                                     .warn(
                                             "Cloud reconciliation required (unknown transaction"
-                                                + " outcome): {}",
+                                                    + " outcome): {}",
                                             asset.publicId());
                     }
                 });
         return asset;
     }
 
+    /**
+     * id là ảnh cũ cần thu hồi. Chỉ xóa sau commit DB; rollback không chạy callback xóa cũ. null nghĩa là
+     * chưa có ảnh để xóa.
+     */
     public void deleteAfterCommit(String id) {
         if (id == null) return;
         requireTransaction();
@@ -49,6 +71,10 @@ public class TransactionalImages {
             throw new IllegalStateException("Cloud operation requires an active transaction");
     }
 
+    /**
+     * Cleanup là thao tác bù ngoài transaction DB; lỗi được log để retry/đối soát, không giả định cloud và
+     * MySQL có chung transaction.
+     */
     private void cleanup(String id) {
         try {
             storage.delete(id);

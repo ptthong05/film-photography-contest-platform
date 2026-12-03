@@ -4,35 +4,35 @@ import jakarta.persistence.*;
 
 @Embeddable
 public class FilmMetadata {
-    @Column(length = 120)
+    @Column(table = "film_metadata", length = 120)
     private String filmBrand;
 
-    @Column(length = 120)
+    @Column(table = "film_metadata", length = 120)
     private String filmStock;
 
-    @Column() private Integer iso;
+    @Column(table = "film_metadata") private Integer iso;
 
-    @Column(length = 200)
+    @Column(table = "film_metadata", length = 200)
     private String camera;
 
-    @Column(length = 200)
+    @Column(table = "film_metadata", length = 200)
     private String lens;
 
-    @Column(length = 40)
+    @Column(table = "film_metadata", length = 40)
     private String filmFormat;
 
-    @Column(length = 10)
+    @Column(table = "film_metadata", length = 10)
     private String frameNumber;
 
-    @Column() private java.time.LocalDate shootingDate;
+    @Column(table = "film_metadata") private java.time.LocalDate shootingDate;
 
-    @Column(length = 300)
+    @Column(table = "film_metadata", length = 300)
     private String shootingLocation;
 
-    @Column(length = 200)
+    @Column(table = "film_metadata", length = 200)
     private String developingLab;
 
-    @Column(length = 500)
+    @Column(table = "film_metadata", length = 500)
     private String scanSpec;
 
     public String getFilmBrand() {
