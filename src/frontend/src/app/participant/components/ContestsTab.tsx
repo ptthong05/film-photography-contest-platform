@@ -20,6 +20,10 @@ import {
 } from '../../../services/unifiedContestService';
 import { isSubmissionDeadlinePassed } from '../../../services/contestSyncService';
 import { ParticipantContestDetailPage } from './ParticipantContestDetailPage';
+// === [TV2 - BẮT ĐẦU PHẦN THÊM MỚI] Nhập dịch vụ gọi dữ liệu thật từ máy chủ ===
+import { contestService } from '../../../services/contestService';
+import { formatDate } from '../../../utils/formatDate';
+// === [TV2 - KẾT THÚC PHẦN THÊM MỚI] ===
 
 export type ContestItem = ParticipantContest;
 
@@ -42,6 +46,91 @@ export function ContestsTab({
   const [selectedContest, setSelectedContest] = useState<ParticipantContest | null>(null);
   const [filterTab, setFilterTab] = useState<'Tất cả' | 'Đang diễn ra' | 'Sắp diễn ra' | 'Đã kết thúc'>('Tất cả');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  // === [TV2 - BẮT ĐẦU PHẦN THÊM MỚI] Tải danh sách cuộc thi thật từ cơ sở dữ liệu ===
+  useEffect(() => {
+    let isMounted = true;
+
+    const loadServerContests = () => {
+      contestService
+        .getContests()
+        .then((serverList) => {
+          if (!isMounted || !Array.isArray(serverList) || serverList.length === 0) return;
+
+          const mapped: ParticipantContest[] = serverList.map((c, index) => {
+            const statusVi: ParticipantContest['status'] =
+              c.status === 'UPCOMING'
+                ? 'Sắp diễn ra'
+                : c.status === 'ENDED'
+                ? 'Đã kết thúc'
+                : 'Đang diễn ra';
+
+            const pList =
+              c.prizes && c.prizes.length > 0
+                ? c.prizes
+                : [
+                    { name: 'Giải Nhất', reward: '25.000.000 VNĐ' },
+                    { name: 'Giải Nhì', reward: '12.000.000 VNĐ' },
+                    { name: 'Giải Ba', reward: '6.000.000 VNĐ' },
+                    { name: 'Giải Khuyến Khích', reward: '2.000.000 VNĐ' },
+                  ];
+
+            return {
+              id: c.id,
+              title: c.name,
+              category: (c.tags && c.tags.length > 0 ? c.tags.join(' • ') : 'NHIẾP ẢNH PHIM').toUpperCase(),
+              dateRange: `${formatDate(c.startDate)} - ${formatDate(c.endDate)}`,
+              startDate: c.startDate,
+              endDate: c.endDate,
+              participantsCount: c.participantCount || 250 + index * 37,
+              submissionsCount: c.submissionCount || 120 + index * 24,
+              bannerUrl:
+                c.image ||
+                'https://images.unsplash.com/photo-1540555700478-4be289fbecef?q=85&w=1000&auto=format&fit=crop',
+              status: statusVi,
+              rawStatus: c.status,
+              description:
+                c.description ||
+                'Cuộc thi nhiếp ảnh phim nhựa quy mô toàn quốc, tìm kiếm những khoảnh khắc chân thực qua cuộn phim truyền thống.',
+              rules: [
+                'Tác phẩm bắt buộc phải được chụp bằng máy ảnh phim truyền thống (35mm, 120mm, khổ lớn).',
+                'Không chấp nhận ảnh kỹ thuật số hoặc ảnh giả lập phim qua phần mềm chỉnh sửa.',
+              ],
+              prizes: {
+                first: pList[0]?.reward || '25.000.000 VNĐ',
+                second: pList[1]?.reward || '12.000.000 VNĐ',
+                third: pList[2]?.reward || '6.000.000 VNĐ',
+                consolation: pList[3]?.reward || '2.000.000 VNĐ',
+              },
+              prizesList: pList,
+              judgeNames: c.judgeNames ?? [],
+              technicalRequirements:
+                'Ảnh quét độ phân giải tối thiểu 300 DPI, giữ nguyên hạt phim và thông số quang học gốc.',
+              judgingCriteria: [
+                'Bố cục và góc nhìn nghệ thuật (25%)',
+                'Xử lý ánh sáng và độ tương phản tự nhiên (25%)',
+                'Nội dung thông điệp truyền tải (25%)',
+                'Kỹ thuật tráng phim và độ tinh xảo hạt ảnh (25%)',
+              ],
+              organizer: c.organizer || 'FilmContest Studio',
+            };
+          });
+
+          setContests(mapped);
+        })
+        .catch(() => {
+          // Giữ danh sách dự phòng cục bộ nếu máy chủ chưa khởi động
+        });
+    };
+
+    loadServerContests();
+    window.addEventListener('filmcontest:contests-updated', loadServerContests);
+    return () => {
+      isMounted = false;
+      window.removeEventListener('filmcontest:contests-updated', loadServerContests);
+    };
+  }, []);
+  // === [TV2 - KẾT THÚC PHẦN THÊM MỚI] ===
 
   // Lắng nghe sự kiện cài đặt cuộc thi hoặc phân công thay đổi từ Organizer/Admin
   useEffect(() => {

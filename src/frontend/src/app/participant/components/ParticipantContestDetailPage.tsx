@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   Award,
@@ -25,6 +25,10 @@ import {
   X,
 } from 'lucide-react';
 import type { ParticipantContest } from '../../../services/unifiedContestService';
+// === [TV2 - BẮT ĐẦU PHẦN THÊM MỚI] Nhập dịch vụ vòng thi thật từ máy chủ ===
+import { roundService, type RoundItem } from '../../../services/roundService';
+import { formatDate } from '../../../utils/formatDate';
+// === [TV2 - KẾT THÚC PHẦN THÊM MỚI] ===
 
 interface ParticipantContestDetailPageProps {
   contest: ParticipantContest;
@@ -54,6 +58,30 @@ export function ParticipantContestDetailPage({
 }: ParticipantContestDetailPageProps) {
   const [activeTab, setActiveTab] = useState<DetailTab>('overview');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  // === [TV2 - BẮT ĐẦU PHẦN THÊM MỚI] Lưu danh sách vòng thi thật từ MySQL ===
+  const [serverRounds, setServerRounds] = useState<RoundItem[]>([]);
+
+  useEffect(() => {
+    const numericId = Number(contest.id);
+    if (Number.isNaN(numericId)) return;
+
+    let isMounted = true;
+    roundService
+      .getRoundsByContestId(numericId)
+      .then((rounds) => {
+        if (!isMounted || !Array.isArray(rounds)) return;
+        const sorted = [...rounds].sort((a, b) => a.roundOrder - b.roundOrder);
+        setServerRounds(sorted);
+      })
+      .catch(() => {
+        // Giữ mốc thời gian mặc định nếu máy chủ chưa phản hồi
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [contest.id]);
+  // === [TV2 - KẾT THÚC PHẦN THÊM MỚI] ===
 
   const showToast = (message: string) => {
     setToastMessage(message);
@@ -105,6 +133,29 @@ export function ParticipantContestDetailPage({
 
   // Timeline milestones (đồng nhất với AdminContestDetailPage)
   const timelineMilestones = useMemo(() => {
+    // === [TV2 - BẮT ĐẦU PHẦN THÊM MỚI] Ưu tiên hiển thị các vòng thi thật từ máy chủ ===
+    if (serverRounds.length > 0) {
+      const now = Date.now();
+      return serverRounds.map((round) => {
+        const startTime = new Date(round.startDate).getTime();
+        const endTime = new Date(round.endDate).getTime();
+        let status: 'COMPLETED' | 'CURRENT' | 'PENDING' = 'PENDING';
+        if (!Number.isNaN(endTime) && now > endTime) {
+          status = 'COMPLETED';
+        } else if (!Number.isNaN(startTime) && now >= startTime) {
+          status = 'CURRENT';
+        }
+        return {
+          id: round.id,
+          title: `Vòng ${round.roundOrder}: ${round.name}`,
+          date: `${formatDate(round.startDate.split('T')[0])} – ${formatDate(round.endDate.split('T')[0])}`,
+          description: round.description || 'Vòng thi chính thức thuộc khuôn khổ cuộc thi.',
+          status,
+        };
+      });
+    }
+    // === [TV2 - KẾT THÚC PHẦN THÊM MỚI] ===
+
     const isUpcoming = statusInfo.label === 'Sắp diễn ra';
     const isCompleted = statusInfo.label === 'Đã kết thúc';
 
@@ -145,7 +196,7 @@ export function ParticipantContestDetailPage({
         status: isCompleted ? 'COMPLETED' : 'PENDING',
       },
     ];
-  }, [contest, statusInfo]);
+  }, [contest, statusInfo, serverRounds]);
 
   // Judges list đồng nhất với AdminContestDetailPage
   const judgesList = useMemo(() => {
@@ -440,7 +491,7 @@ export function ParticipantContestDetailPage({
               {/* Giới thiệu chi tiết */}
               <section className="space-y-3">
                 <h2 className="text-base font-bold text-[#0B356B] sm:text-lg">
-                  1. Mục đích & Tinh thần cuộc thi
+1. Mục đích & Tinh thần cuộc thi
                 </h2>
                 <div className="rounded-xl border border-slate-100 bg-slate-50 p-4 text-sm leading-relaxed text-slate-700 sm:p-5">
                   <p className="font-medium text-slate-900">{contest.description}</p>
@@ -454,7 +505,7 @@ export function ParticipantContestDetailPage({
               {/* Bảng quy chuẩn kỹ thuật phim */}
               <section className="space-y-3">
                 <h2 className="text-base font-bold text-[#0B356B] sm:text-lg">
-                  2. Quy chuẩn thiết bị & Chất liệu ảnh phim
+2. Quy chuẩn thiết bị & Chất liệu ảnh phim
                 </h2>
                 <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                   <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
@@ -492,7 +543,7 @@ export function ParticipantContestDetailPage({
               {/* Chính sách AI Scanner & Chống gian lận */}
               <section className="space-y-3">
                 <h2 className="text-base font-bold text-[#0B356B] sm:text-lg">
-                  3. Chính sách kiểm định AI & Tính toàn vẹn
+3. Chính sách kiểm định AI & Tính toàn vẹn
                 </h2>
                 <div className="rounded-xl border border-rose-200 bg-rose-50/60 p-4 sm:p-5">
                   <div className="flex items-start gap-3">
@@ -520,7 +571,7 @@ export function ParticipantContestDetailPage({
               {/* Tiêu chí đánh giá của Ban giám khảo */}
               <section className="space-y-3">
                 <h2 className="text-base font-bold text-[#0B356B] sm:text-lg">
-                  4. Tiêu chí chấm điểm của Hội đồng Giám khảo
+4. Tiêu chí chấm điểm của Hội đồng Giám khảo
                 </h2>
                 <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                   {[
