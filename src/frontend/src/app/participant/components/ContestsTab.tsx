@@ -59,10 +59,15 @@ export function ContestsTab({
 
           const mapped: ParticipantContest[] = serverList.map((c, index) => {
             const statusVi: ParticipantContest['status'] =
-              c.status === 'UPCOMING'
-                ? 'Sắp diễn ra'
-                : c.status === 'ENDED'
+              c.status === 'ENDED'
                 ? 'Đã kết thúc'
+                : c.startDate &&
+                  c.endDate &&
+                  new Date(c.startDate) <= new Date() &&
+                  new Date() <= new Date(c.endDate)
+                ? 'Đang diễn ra'
+                : c.status === 'UPCOMING'
+                ? 'Sắp diễn ra'
                 : 'Đang diễn ra';
 
             const pList =
@@ -160,7 +165,7 @@ export function ContestsTab({
   ) => {
     if (e) e.stopPropagation();
     const target = contests.find((c) => c.id === contestId);
-    if (!isReg && (target?.status === 'Sắp diễn ra' || target?.rawStatus === 'UPCOMING')) {
+    if (!isReg && target?.status === 'Sắp diễn ra') {
       showToast(`⚠️ Cuộc thi "${contestTitle}" sắp diễn ra, chưa mở cổng đăng ký!`);
       return;
     }
@@ -358,7 +363,7 @@ export function ContestsTab({
                     >
                       Đã kết thúc
                     </button>
-                  ) : contest.status === 'Sắp diễn ra' || contest.rawStatus === 'UPCOMING' ? (
+                  ) : contest.status === 'Sắp diễn ra' ? (
                     <button
                       type="button"
                       disabled
