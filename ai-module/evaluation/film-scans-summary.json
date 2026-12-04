@@ -1,0 +1,19 @@
+{
+  "dataset": "Authentically damaged & manually restored film scans",
+  "dataset_doi": "10.6084/m9.figshare.21803304.v2",
+  "license": "CC BY 4.0",
+  "sample_type": "44 original authentic 35mm film scans; all labels are real",
+  "model": "buildborderless/CommunityForensics-DeepfakeDet-ViT",
+  "model_revision": "1cb42f5",
+  "onnx_variant": "model_int8.onnx",
+  "threshold": 0.5,
+  "sample_count": 44,
+  "flagged_as_ai": 0,
+  "false_positive_rate_on_this_sample": 0.0,
+  "score_mean": 0.008467324940395189,
+  "score_median": 1.7157399439985183e-05,
+  "score_p95": 0.001507168798401287,
+  "score_max": 0.2562306710838194,
+  "inference_seconds": 9.137,
+  "caveat": "Real-only external scan set; this estimates false flags only. It cannot measure recall, precision, or behavior on AI-generated film-style images and is not a production benchmark."
+}
