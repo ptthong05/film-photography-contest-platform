@@ -20,15 +20,6 @@ export interface FilmMetadata {
   negative: string;
 }
 
-export interface SubmissionAiAnalysis {
-  similarityScore: string;
-  similarityFlag: boolean;
-  isAiGenerated: boolean;
-  aiConfidence: string;
-  autoKeywords: string[];
-  verifiedAt: string;
-}
-
 export interface Submission {
   id: string;
   code: string;
@@ -41,11 +32,13 @@ export interface Submission {
   createdAt?: string;
   status: SubmissionStatus;
   reviewStatus?: "APPROVED" | "REJECTED" | "PENDING";
+  rejectionReason?: string | null;
   metadata: FilmMetadata;
   imageUrl?: string;
   imageUrls?: string[];
   thumbnailUrls?: string[];
   category?: string;
   description?: string;
-  aiAnalysis?: SubmissionAiAnalysis;
+  // Kết quả phân tích AI không nằm trong type này nữa: lấy riêng từ backend
+  // qua submissionService.getAiAnalysis (xem types/aiAnalysis.ts).
 }

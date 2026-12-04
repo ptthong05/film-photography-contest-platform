@@ -8,6 +8,7 @@ import { formatDate } from "../../../utils/formatDate";
 import { SUBMISSION_STATUS } from "../../../utils/statusBadges";
 import { PageHeader } from "./PageHeader";
 import { ContestCover } from "./ContestCover";
+import { VerifySubmissionCard } from "./VerifySubmissionCard";
 
 const METADATA_FIELDS: { key: keyof FilmMetadata; label: string }[] = [
   { key: "filmStock", label: "Loại phim (Film stock)" },
@@ -29,7 +30,9 @@ interface SubmissionDetailPageProps {
 }
 
 export function SubmissionDetailPage({ submissionId, onBack }: SubmissionDetailPageProps) {
-  const fetcher = useCallback(() => submissionService.getSubmissionById(submissionId), [submissionId]);
+  // Ưu tiên lấy bài từ backend thật (GET /api/submissions/{id}) để thẻ Xác minh AI
+  // hiển thị đúng phân tích của bài; bài chỉ có ở dữ liệu local thì service tự fallback.
+  const fetcher = useCallback(() => submissionService.getManagedSubmissionById(submissionId), [submissionId]);
   const { data: submission, isLoading, error } = useFetch(fetcher);
 
   return (
@@ -59,14 +62,26 @@ export function SubmissionDetailPage({ submissionId, onBack }: SubmissionDetailP
             <div className="flex flex-col gap-4 p-4 sm:p-5">
               <div className="flex flex-wrap items-center gap-2">
                 <StatusBadge {...SUBMISSION_STATUS[submission.status]} />
+                {submission.reviewStatus === "REJECTED" && (
+                  <span className="rounded-full bg-rose-50 px-3 py-1 text-sm font-semibold text-rose-700 ring-1 ring-inset ring-rose-200">Đã từ chối</span>
+                )}
                 <span className="rounded-full bg-slate-100 px-3 py-1 text-sm font-semibold text-slate-600">{submission.contestName}</span>
               </div>
               <dl className="grid gap-x-8 gap-y-3 text-sm sm:grid-cols-2">
                 <div className="flex gap-2"><dt className="text-slate-500">Tác giả:</dt><dd className="font-bold text-[#0B356B]">{submission.authorName}</dd></div>
                 <div className="flex gap-2"><dt className="text-slate-500">Ngày nộp:</dt><dd className="font-medium text-[#0B356B]">{formatDate(submission.submittedAt)}</dd></div>
+                {submission.reviewStatus === "REJECTED" && submission.rejectionReason && (
+                  <div className="flex gap-2"><dt className="text-slate-500">Lý do từ chối:</dt><dd className="font-medium text-rose-700">{submission.rejectionReason}</dd></div>
+                )}
               </dl>
             </div>
           </div>
+
+          <VerifySubmissionCard
+            submissionId={submission.id}
+            submissionTitle={submission.title}
+            submissionImageUrl={submission.imageUrl}
+          />
 
           <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
             <h2 className="mb-4 text-lg font-bold text-[#0B356B]">Thông tin kỹ thuật ảnh phim</h2>
