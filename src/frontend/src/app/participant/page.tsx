@@ -98,11 +98,10 @@ export default function ParticipantPage({ onGoHome }: ParticipantPageProps) {
   // === [TV2 - BẮT ĐẦU PHẦN THÊM MỚI] Tải danh sách cuộc thi đã đăng ký từ máy chủ ===
   useEffect(() => {
     const authUser = authService.getCurrentUser() as { id?: number | string } | null;
-    const numericUserId = Number(authUser?.id);
-    if (!authUser?.id || Number.isNaN(numericUserId)) return;
+    if (!authUser?.id) return;
 
     registrationService
-      .getRegistrationsByUser(numericUserId)
+      .getRegistrationsByUser(String(authUser.id))
       .then((items) => {
         if (!Array.isArray(items)) return;
         const activeIds = items
@@ -182,13 +181,12 @@ export default function ParticipantPage({ onGoHome }: ParticipantPageProps) {
     // === [TV2 - BẮT ĐẦU PHẦN THÊM MỚI] Gửi yêu cầu đăng ký cuộc thi thật lên máy chủ ===
     if (!isAlreadyRegistered) {
       const authUser = authService.getCurrentUser() as { id?: number | string } | null;
-      const numericUserId = Number(authUser?.id);
       const numericContestId = Number(contestId);
-      if (!Number.isNaN(numericUserId) && !Number.isNaN(numericContestId)) {
+      if (authUser?.id && !Number.isNaN(numericContestId)) {
         void registrationService
           .registerForContest({
             contestId: numericContestId,
-            userId: numericUserId,
+            userId: String(authUser.id),
           })
           .catch(() => {
             // Giữ trạng thái cục bộ nếu người dùng chưa đăng nhập hoặc máy chủ tạm gián đoạn

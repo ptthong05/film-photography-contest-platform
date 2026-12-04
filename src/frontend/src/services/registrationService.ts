@@ -6,7 +6,7 @@ export interface RegistrationItem {
   id: number;
   contestId: number;
   contestTitle?: string | null;
-  userId: number;
+  userId: string | number;
   status: RegistrationStatus;
   note?: string | null;
   registeredAt?: string | null;
@@ -15,7 +15,7 @@ export interface RegistrationItem {
 
 export interface RegistrationPayload {
   contestId: number;
-  userId: number;
+  userId: string;
   note?: string;
 }
 
