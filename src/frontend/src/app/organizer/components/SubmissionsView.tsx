@@ -1,15 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
-import { Check, ChevronLeft, ChevronRight, Clock3, Eye, FileImage, Filter, RotateCcw, Search, ShieldCheck, Sparkles, X } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, Clock3, Eye, FileImage, Filter, Search, X } from "lucide-react";
 import { StateMessage } from "../../../components/StateMessage";
 import { useFetch } from "../../../hooks/useFetch";
-import { contestService } from "../../../services/contestService";
 import { submissionService } from "../../../services/submissionService";
-import { updateSubmissionReviewStatus } from "../../../services/contestSyncService";
 import type { OrganizerViewProps } from "../../../types/organizer";
 import type { Submission } from "../../../types/submission";
 import { formatDate } from "../../../utils/formatDate";
 import { ContestCover } from "./ContestCover";
-import { readContestSubmissionReview, saveContestSubmissionReview } from "./contestManagementStorage";
+import { AiAnalysisSummaryCell } from "./VerifySubmissionCard";
 import { OrganizerPageHeader } from "./OrganizerPageHeader";
 
 type ReviewFilter = "ALL" | "PENDING" | "APPROVED" | "REJECTED";
@@ -21,9 +19,12 @@ const REVIEW_TABS: { id: ReviewFilter; label: string }[] = [
   { id: "REJECTED", label: "Đã từ chối" },
 ];
 
-function reviewStatus(submission: Submission, contestId: string | undefined): Exclude<ReviewFilter, "ALL"> {
-  const saved = contestId ? readContestSubmissionReview(contestId, submission.id) : undefined;
-  if (saved) return saved;
+/**
+ * Trạng thái duyệt lấy thẳng từ backend (đã map ở submissionService):
+ * PENDING -> Chờ duyệt, VERIFIED -> Đã duyệt, REJECTED -> Đã từ chối.
+ * Không còn đọc/ghi quyết định duyệt ở localStorage.
+ */
+function reviewStatus(submission: Submission): Exclude<ReviewFilter, "ALL"> {
   const directReview = submission.reviewStatus;
   if (directReview === "APPROVED" || directReview === "REJECTED" || directReview === "PENDING") {
     return directReview;
@@ -43,24 +44,18 @@ const STATUS_LABEL: Record<Exclude<ReviewFilter, "ALL">, string> = {
 };
 
 export function SubmissionsView({ onNavigate }: OrganizerViewProps) {
-  const submissions = useFetch(submissionService.getSubmissions);
-  const contests = useFetch(contestService.getContests);
+  const submissions = useFetch(submissionService.getManagedSubmissions);
   const [keyword, setKeyword] = useState("");
   const [contestFilter, setContestFilter] = useState("ALL");
   const [statusFilter, setStatusFilter] = useState<ReviewFilter>("ALL");
   const [page, setPage] = useState(1);
-  const [reviewRevision, setReviewRevision] = useState(0);
+  const [reviewingId, setReviewingId] = useState<string | null>(null);
+  const [reviewError, setReviewError] = useState<string | null>(null);
+  const [rejectTarget, setRejectTarget] = useState<Submission | null>(null);
+  const [rejectReason, setRejectReason] = useState("");
   const rows = submissions.data ?? [];
   const contestNames = [...new Set(rows.map((row) => row.contestName))].sort((a, b) => a.localeCompare(b, "vi"));
-  const contestIdOf = (submission: Submission) => {
-    const directId = submission.contestId;
-    if (directId) return directId;
-    return contests.data?.find((contest) =>
-      contest.name.trim().toLowerCase() === (submission.contestName ?? "").trim().toLowerCase() ||
-      contest.id === directId
-    )?.id || contests.data?.[0]?.id || "CT-2026-001";
-  };
-  const statusOf = (submission: Submission) => reviewStatus(submission, contestIdOf(submission));
+  const statusOf = (submission: Submission) => reviewStatus(submission);
 
   const counts = useMemo(() => {
     const result: Record<ReviewFilter, number> = { ALL: rows.length, PENDING: 0, APPROVED: 0, REJECTED: 0 };
@@ -68,9 +63,7 @@ export function SubmissionsView({ onNavigate }: OrganizerViewProps) {
       result[statusOf(row)] += 1;
     }
     return result;
-  // reviewRevision refreshes persisted local review decisions.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rows, contests.data, reviewRevision]);
+  }, [rows]);
 
   const filteredRows = useMemo(() => {
     const query = keyword.trim().toLocaleLowerCase("vi-VN");
@@ -81,33 +74,49 @@ export function SubmissionsView({ onNavigate }: OrganizerViewProps) {
       return matchesQuery && matchesContest && matchesStatus;
     }).sort((a, b) => {
       // Ưu tiên hiển thị bài nộp mới nhất lên đầu trang 1
-      const numA = Number(a.id.replace(/\D/g, "")) || 0;
-      const numB = Number(b.id.replace(/\D/g, "")) || 0;
-      if (numA > 1000000000 || numB > 1000000000) {
-        return numB - numA;
-      }
       return new Date(b.submittedAt).getTime() - new Date(a.submittedAt).getTime();
     });
-  // reviewRevision refreshes persisted local review decisions.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rows, keyword, contestFilter, statusFilter, contests.data, reviewRevision]);
+  }, [rows, keyword, contestFilter, statusFilter]);
 
   const pageCount = Math.max(1, Math.ceil(filteredRows.length / PAGE_SIZE));
   const currentPage = Math.min(page, pageCount);
   const visibleRows = filteredRows.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
 
-  const setReview = (submission: Submission, status: "APPROVED" | "REJECTED" | null) => {
-    const contestId = contestIdOf(submission);
-    saveContestSubmissionReview(contestId, submission.id, status);
-    updateSubmissionReviewStatus(submission.id, status ?? 'PENDING');
-    setReviewRevision((revision) => revision + 1);
+  /**
+   * Gửi quyết định duyệt lên backend thật (PATCH /api/submissions/{id}/status).
+   * Backend chỉ cho duyệt/từ chối bài đang PENDING và REJECTED bắt buộc có lý do;
+   * sau khi thành công, danh sách được tải lại từ API để hiển thị trạng thái mới nhất.
+   */
+  const applyReview = async (submission: Submission, status: "VERIFIED" | "REJECTED", reason?: string): Promise<boolean> => {
+    setReviewingId(submission.id);
+    setReviewError(null);
+    try {
+      await submissionService.reviewManagedSubmission(submission.id, status, reason);
+      await submissions.refetch();
+      return true;
+    } catch (err) {
+      setReviewError(err instanceof Error ? err.message : "Không cập nhật được trạng thái duyệt bài.");
+      return false;
+    } finally {
+      setReviewingId(null);
+    }
+  };
+
+  const openRejectDialog = (submission: Submission) => {
+    setReviewError(null);
+    setRejectReason("");
+    setRejectTarget(submission);
+  };
+
+  const confirmReject = async () => {
+    if (!rejectTarget || !rejectReason.trim()) return;
+    const ok = await applyReview(rejectTarget, "REJECTED", rejectReason.trim());
+    if (ok) setRejectTarget(null);
   };
 
   useEffect(() => {
     const handleUpdate = () => {
       void submissions.refetch();
-      void contests.refetch();
-      setReviewRevision((rev) => rev + 1);
     };
     window.addEventListener("filmcontest:submissions-updated", handleUpdate);
     window.addEventListener("entrySubmitted", handleUpdate);
@@ -119,14 +128,15 @@ export function SubmissionsView({ onNavigate }: OrganizerViewProps) {
       window.removeEventListener("filmcontest:contests-updated", handleUpdate);
       window.removeEventListener("storage", handleUpdate);
     };
-  }, [submissions, contests]);
+  }, [submissions]);
 
   return (
     <section aria-label="Quản lý bài dự thi" className="space-y-5">
       <OrganizerPageHeader title="Quản lý bài dự thi" description="Theo dõi bài gửi về, kiểm tra thông tin và xử lý duyệt bài." />
 
-      {(submissions.isLoading || contests.isLoading) && <StateMessage message="Đang tải danh sách bài dự thi..." />}
-      {(submissions.error || contests.error) && <StateMessage message={submissions.error ?? contests.error ?? "Không tải được dữ liệu."} isError />}
+      {submissions.isLoading && <StateMessage message="Đang tải danh sách bài dự thi..." />}
+      {submissions.error && <StateMessage message={submissions.error ?? "Không tải được dữ liệu."} isError />}
+      {reviewError && !rejectTarget && <StateMessage message={reviewError} isError />}
 
       {submissions.data && <>
         <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
@@ -194,19 +204,20 @@ export function SubmissionsView({ onNavigate }: OrganizerViewProps) {
                         <p className="text-[11px] text-slate-500"><span className="font-semibold text-slate-600">Lab & Scan:</span> {submission.metadata.lab || 'Lab Film'} · {submission.metadata.scan || 'Noritsu'}</p>
                       </td>
                       <td className="px-4 py-3 text-xs">
-                        <div className="space-y-1">
-                          <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 border border-emerald-200">
-                            <ShieldCheck size={12} /> Hợp lệ (Ảnh phim thật)
-                          </span>
-                          <p className="text-[11px] text-slate-500">Trùng lặp: <strong className="text-slate-700">0.8%</strong> (Độc bản)</p>
-                          <p className="text-[11px] text-blue-600">#analog #grain #35mm</p>
-                        </div>
+                        {/* Trạng thái AI lấy thật từ backend theo từng bài — bài chưa
+                            được phân tích sẽ hiện "Chưa có dữ liệu phân tích" */}
+                        <AiAnalysisSummaryCell submissionId={submission.id} />
                       </td>
                       <td className="px-4 py-3">
                         <span className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ring-inset ${STATUS_STYLE[status]}`}>
                           <span className="size-1.5 rounded-full bg-current" />
                           {STATUS_LABEL[status]}
                         </span>
+                        {status === "REJECTED" && submission.rejectionReason && (
+                          <p className="mt-1.5 max-w-52 text-[11px] leading-4 text-rose-600" title={submission.rejectionReason}>
+                            Lý do: {submission.rejectionReason}
+                          </p>
+                        )}
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex justify-end gap-2">
@@ -219,35 +230,27 @@ export function SubmissionsView({ onNavigate }: OrganizerViewProps) {
                             <Eye size={14} aria-hidden="true" />
                             Chi tiết
                           </button>
-                          {status === "PENDING" ? (
+                          {status === "PENDING" && (
                             <>
                               <button
                                 type="button"
-                                onClick={() => setReview(submission, "APPROVED")}
-                                className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-2 text-xs font-semibold text-white hover:bg-emerald-700 cursor-pointer shadow-xs active:scale-95"
+                                disabled={reviewingId === submission.id}
+                                onClick={() => void applyReview(submission, "VERIFIED")}
+                                className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-2 text-xs font-semibold text-white hover:bg-emerald-700 cursor-pointer shadow-xs active:scale-95 disabled:cursor-wait disabled:opacity-60"
                               >
                                 <Check size={14} aria-hidden="true" />
-                                Duyệt bài
+                                {reviewingId === submission.id ? "Đang lưu..." : "Duyệt bài"}
                               </button>
                               <button
                                 type="button"
-                                onClick={() => setReview(submission, "REJECTED")}
-                                className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-white px-2.5 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50 cursor-pointer shadow-xs active:scale-95"
+                                disabled={reviewingId === submission.id}
+                                onClick={() => openRejectDialog(submission)}
+                                className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-white px-2.5 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50 cursor-pointer shadow-xs active:scale-95 disabled:cursor-wait disabled:opacity-60"
                               >
                                 <X size={14} aria-hidden="true" />
                                 Từ chối
                               </button>
                             </>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => setReview(submission, null)}
-                              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
-                              title="Đưa bài về trạng thái ban đầu"
-                            >
-                              <RotateCcw size={13} aria-hidden="true" />
-                              Đặt lại
-                            </button>
                           )}
                         </div>
                       </td>
@@ -262,8 +265,48 @@ export function SubmissionsView({ onNavigate }: OrganizerViewProps) {
           <footer className="flex flex-col gap-3 border-t border-slate-200 px-4 py-3 text-xs text-slate-600 sm:flex-row sm:items-center sm:justify-between"><p>Hiển thị {filteredRows.length === 0 ? 0 : (currentPage - 1) * PAGE_SIZE + 1}–{Math.min(currentPage * PAGE_SIZE, filteredRows.length)} trong {filteredRows.length} bài dự thi</p><div className="flex items-center gap-2"><span className="mr-1">Trang {currentPage} / {pageCount}</span><button type="button" onClick={() => setPage(Math.max(1, currentPage - 1))} disabled={currentPage <= 1} aria-label="Trang trước" className="rounded-lg border border-slate-200 p-2 hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-40"><ChevronLeft size={16} /></button><button type="button" onClick={() => setPage(Math.min(pageCount, currentPage + 1))} disabled={currentPage >= pageCount} aria-label="Trang sau" className="rounded-lg border border-slate-200 p-2 hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-40"><ChevronRight size={16} /></button></div></footer>
         </div>
 
-        <p className="flex items-start gap-2 text-xs leading-5 text-slate-500"><Clock3 size={15} className="mt-0.5 shrink-0" aria-hidden="true" />Quyết định duyệt được Organizer lưu lại trong phần quản lý cuộc thi; có thể đặt lại để đưa bài về trạng thái ban đầu.</p>
+        <p className="flex items-start gap-2 text-xs leading-5 text-slate-500"><Clock3 size={15} className="mt-0.5 shrink-0" aria-hidden="true" />Quyết định duyệt được gửi lên máy chủ qua API và áp dụng ngay cho toàn hệ thống. Backend chỉ cho duyệt/từ chối bài đang chờ duyệt — bài đã có quyết định thì không đặt lại được; từ chối bắt buộc kèm lý do để thí sinh biết cần sửa gì.</p>
       </>}
+
+      {rejectTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4" role="dialog" aria-modal="true" aria-label="Nhập lý do từ chối bài dự thi">
+          <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl">
+            <h3 className="text-base font-bold text-[#0B356B]">Từ chối bài dự thi</h3>
+            <p className="mt-1 text-sm text-slate-600">
+              Bài “{rejectTarget.title}” ({rejectTarget.code}) của {rejectTarget.authorName}. Backend yêu cầu lý do từ chối để thí sinh biết cần sửa gì.
+            </p>
+            <label className="mt-4 block">
+              <span className="sr-only">Lý do từ chối</span>
+              <textarea
+                value={rejectReason}
+                onChange={(event) => setRejectReason(event.target.value)}
+                rows={4}
+                autoFocus
+                placeholder="Nhập lý do từ chối..."
+                className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-rose-400 focus:ring-2 focus:ring-rose-100"
+              />
+            </label>
+            {reviewError && <p className="mt-2 text-sm font-medium text-rose-600">{reviewError}</p>}
+            <div className="mt-4 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setRejectTarget(null)}
+                className="rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                disabled={!rejectReason.trim() || reviewingId === rejectTarget.id}
+                onClick={() => void confirmReject()}
+                className="rounded-lg bg-rose-600 px-3.5 py-2 text-sm font-semibold text-white hover:bg-rose-700 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {reviewingId === rejectTarget.id ? "Đang lưu..." : "Xác nhận từ chối"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   );
 }

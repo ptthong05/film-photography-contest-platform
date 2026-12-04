@@ -36,6 +36,9 @@ public class Contest {
     @Column(length = 255)
     private String organizer;
 
+    @Column(name = "created_by_id", length = 36)
+    private String createdById;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "category_id")
     private Category category;
@@ -121,6 +124,14 @@ public class Contest {
 
     public void setOrganizer(String organizer) {
         this.organizer = organizer;
+    }
+
+    public String getCreatedById() {
+        return createdById;
+    }
+
+    public void setCreatedById(String createdById) {
+        this.createdById = createdById;
     }
 
     public Category getCategory() {

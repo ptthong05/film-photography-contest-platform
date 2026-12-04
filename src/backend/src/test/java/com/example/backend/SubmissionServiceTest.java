@@ -5,6 +5,7 @@ import static org.mockito.Mockito.*;
 
 import com.example.backend.enums.Role;
 import com.example.backend.enums.SubmissionStatus;
+import com.example.backend.enums.AiAnalysisStatus;
 import com.example.backend.dto.*;
 import com.example.backend.entity.*;
 import com.example.backend.integration.*;
@@ -35,12 +36,16 @@ class SubmissionServiceTest {
     @Mock ImageValidator validator;
     @Mock TransactionalImages images;
     @Mock EntityManager em;
+    @Mock PerceptualDuplicateService duplicateService;
+    @Mock AiModuleAnalysisService aiAnalysisService;
     SubmissionService service;
     Submission s;
 
     @BeforeEach
     void init() {
-        service = new SubmissionService(repo, frames, rolls, actors, ports, validator, images, em);
+        service = new SubmissionService(
+                repo, frames, rolls, actors, ports, validator, images, em,
+                duplicateService, aiAnalysisService);
         s = new Submission();
         s.setParticipantId("owner");
         s.setContestId("contest");
@@ -112,6 +117,53 @@ class SubmissionServiceTest {
     void blocksOtherParticipant() {
         s.setParticipantId("someone");
         assertThatThrownBy(() -> service.delete(s.getId())).hasMessageContaining("Không tìm");
+    }
+
+    @Test
+    void aiAnalysisIncludesComparisonImageFromTheSameContest() {
+        organizer();
+        AiAnalysisResult analysis = queuedAnalysis("matched-submission");
+        when(duplicateService.latest(s.getId()))
+                .thenReturn(Optional.of(AiAnalysisResultResponse.fromEntity(analysis)));
+        Submission matched = mock(Submission.class);
+        when(matched.getId()).thenReturn("matched-submission");
+        when(matched.getContestId()).thenReturn("contest");
+        when(matched.getImageUrl()).thenReturn("https://cloud/matched-image");
+        when(repo.findById("matched-submission")).thenReturn(Optional.of(matched));
+
+        AiAnalysisResultResponse response = service.getAiAnalysis(s.getId()).orElseThrow();
+
+        assertThat(response.matchedSubmissionId()).isEqualTo("matched-submission");
+        assertThat(response.matchedSubmissionImageUrl()).isEqualTo("https://cloud/matched-image");
+    }
+
+    @Test
+    void aiAnalysisDoesNotExposeComparisonImageFromAnotherContest() {
+        organizer();
+        AiAnalysisResult analysis = queuedAnalysis("other-contest-submission");
+        when(duplicateService.latest(s.getId()))
+                .thenReturn(Optional.of(AiAnalysisResultResponse.fromEntity(analysis)));
+        Submission matched = mock(Submission.class);
+        when(matched.getContestId()).thenReturn("another-contest");
+        when(repo.findById("other-contest-submission")).thenReturn(Optional.of(matched));
+
+        AiAnalysisResultResponse response = service.getAiAnalysis(s.getId()).orElseThrow();
+
+        assertThat(response.matchedSubmissionId()).isNull();
+        assertThat(response.matchedSubmissionImageUrl()).isNull();
+    }
+
+    private static AiAnalysisResult queuedAnalysis(String matchedSubmissionId) {
+        AiAnalysisResult result = new AiAnalysisResult();
+        result.setSubmissionId("submission");
+        result.setContestId("contest");
+        result.setModelName("PERCEPTUAL_HASH_DCT");
+        result.setModelVersion("1");
+        result.setMatchedSubmissionId(matchedSubmissionId);
+        result.setDuplicateFlag(true);
+        result.setStatus(AiAnalysisStatus.QUEUED);
+        result.setCheckedAt(java.time.Instant.now());
+        return result;
     }
 
     void organizer() {

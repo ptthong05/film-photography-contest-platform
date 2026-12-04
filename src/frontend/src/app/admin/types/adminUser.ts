@@ -1,6 +1,5 @@
 /**
- * Kiểu dữ liệu UI dành riêng cho Admin (bản mẫu).
- * Chưa phải DTO chính thức của API Java Spring Boot.
+ * User fields returned by the Admin API, plus optional UI-only aggregate data.
  */
 export type UserRole = 'ADMIN' | 'ORGANIZER' | 'JUDGE' | 'PARTICIPANT';
 export type UserStatus = 'ACTIVE' | 'SUSPENDED' | 'LOCKED';
@@ -11,9 +10,9 @@ export interface AdminUser {
   email: string;
   phone?: string;
   role: UserRole;
-  contestCount: number;
+  contestCount?: number;
   status: UserStatus;
-  joinedAt: string; // yyyy-MM-dd
+  joinedAt: string; // yyyy-MM-dd, or — when the API does not provide it
 }
 
 export interface UserDraft {

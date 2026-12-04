@@ -8,6 +8,7 @@ import { Toast, type ToastNotice } from '../../../components/Toast';
 import type { AdminView } from '../components/AdminSidebar';
 import { AdminContestDetailPage } from './AdminContestDetailPage';
 import { getAllUnifiedContests } from '../../../services/contestSyncService';
+import { API_BASE_URL } from '../../../services/apiConfig';
 
 /**
  * Admin > Quản lý cuộc thi.
@@ -142,7 +143,7 @@ export function ContestsView({
     let isMounted = true;
     const fetchApiContests = async () => {
       try {
-        const res = await fetch('http://localhost:8081/api/contests');
+        const res = await fetch(`${API_BASE_URL}/contests`);
         if (res.ok) {
           interface ApiContestItem {
             id: number | string;

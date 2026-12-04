@@ -1,12 +1,12 @@
 import { useState } from 'react';
 import { ArrowLeft, CheckCircle2, Eye, EyeOff } from 'lucide-react';
-import { ROLE_INFO, STATUS_INFO, type AdminUser, type UserDraft, type UserRole, type UserStatus } from '../types/adminUser';
+import { ROLE_INFO, type AdminUser, type UserDraft, type UserRole } from '../types/adminUser';
 import { validateVietnamesePhone } from '../../../utils/phoneValidator';
 
 interface AdminUserEditPageProps {
   user?: AdminUser | null; // null if adding new user
   onBack: () => void;
-  onSave: (draft: UserDraft) => void;
+  onSave: (draft: UserDraft) => Promise<void> | void;
 }
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -23,6 +23,7 @@ export function AdminUserEditPage({ user, onBack, onSave }: AdminUserEditPagePro
   }));
 
   const [showPassword, setShowPassword] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
   const [touched, setTouched] = useState({ fullName: false, email: false, phone: false, password: false });
   const [formError, setFormError] = useState('');
 
@@ -49,15 +50,24 @@ export function AdminUserEditPage({ user, onBack, onSave }: AdminUserEditPagePro
       ? (phoneCheck.error || 'Số điện thoại không hợp lệ.')
       : '';
 
-  const passwordError = (!isEditing && (!draft.password || draft.password.length < 6))
-    ? 'Mật khẩu phải có ít nhất 6 ký tự.'
+  const minimumPasswordLength = !isEditing && (draft.role === 'ORGANIZER' || draft.role === 'JUDGE') ? 8 : 6;
+  const passwordError = (!isEditing && (!draft.password || draft.password.length < minimumPasswordLength))
+    ? `Mật khẩu phải có ít nhất ${minimumPasswordLength} ký tự.`
     : '';
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setTouched({ fullName: true, email: true, phone: true, password: true });
     if (nameError || emailError || phoneError || passwordError) return;
-    onSave(draft);
+    setFormError('');
+    setIsSaving(true);
+    try {
+      await onSave(draft);
+    } catch (error: unknown) {
+      setFormError(error instanceof Error ? error.message : 'Không thể lưu tài khoản.');
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   const inputClass = 'mt-1.5 block w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 transition';
@@ -192,7 +202,7 @@ export function AdminUserEditPage({ user, onBack, onSave }: AdminUserEditPagePro
             )}
           </div>
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div>
             <div>
               <label className="block text-sm font-semibold text-slate-700">
                 Vai trò (Role)
@@ -203,21 +213,6 @@ export function AdminUserEditPage({ user, onBack, onSave }: AdminUserEditPagePro
                 className={selectClass}
               >
                 {Object.entries(ROLE_INFO).map(([val, info]) => (
-                  <option key={val} value={val}>{info.label}</option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-sm font-semibold text-slate-700">
-                Trạng thái tài khoản
-              </label>
-              <select
-                value={draft.status}
-                onChange={(e) => setDraft({ ...draft, status: e.target.value as UserStatus })}
-                className={selectClass}
-              >
-                {Object.entries(STATUS_INFO).map(([val, info]) => (
                   <option key={val} value={val}>{info.label}</option>
                 ))}
               </select>
@@ -238,10 +233,11 @@ export function AdminUserEditPage({ user, onBack, onSave }: AdminUserEditPagePro
             </button>
             <button
               type="submit"
-              className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-6 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-blue-700 transition"
+              disabled={isSaving}
+              className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-6 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
             >
               <CheckCircle2 size={16} />
-              {isEditing ? 'Lưu cập nhật' : 'Cấp tài khoản & Lưu CSDL'}
+              {isSaving ? 'Đang lưu...' : isEditing ? 'Lưu cập nhật' : 'Cấp tài khoản & Lưu CSDL'}
             </button>
           </div>
         </form>

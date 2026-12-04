@@ -7,6 +7,7 @@ import {
 import { Toast, type ToastNotice } from '../../../components/Toast';
 import { AdminSubmissionDetailPage } from './AdminSubmissionDetailPage';
 import { getAllUnifiedSubmissions } from '../../../services/contestSyncService';
+import { API_BASE_URL } from '../../../services/apiConfig';
 
 /**
  * Admin > Bài dự thi (màn hình 04).
@@ -247,7 +248,7 @@ export function SubmissionsView() {
     let isMounted = true;
     const loadSubmissions = async () => {
       try {
-        const res = await fetch('http://localhost:8081/api/submissions');
+        const res = await fetch(`${API_BASE_URL}/submissions`);
         if (res.ok) {
           interface ApiSubmissionItem {
             id: number | string;

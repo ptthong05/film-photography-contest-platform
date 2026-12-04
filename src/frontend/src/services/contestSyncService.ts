@@ -125,6 +125,12 @@ export function isSubmissionDeadlinePassed(contest: { id: string; endDate?: stri
   return Date.now() > endTime;
 }
 
+export function isRegistrationDeadlinePassed(contest: { registrationDeadline?: string | null }): boolean {
+  if (!contest.registrationDeadline) return false;
+  const deadlineTime = Date.parse(contest.registrationDeadline);
+  return Number.isFinite(deadlineTime) && Date.now() > deadlineTime;
+}
+
 /**
  * KIỂM TRA HẾT HẠN CHẤM BÀI (DEADLINE FOR JUDGE)
  */
@@ -308,15 +314,8 @@ export function getAllUnifiedSubmissions(): Submission[] {
             scanSpec: p.scanningSpecs || p.scanSpec || 'Noritsu HS-1800',
             negative: p.negativeContactSheet || 'Có lưu âm bản gốc',
           },
-          // THÔNG TIN KIỂM ĐỊNH AI THEO SRS FR-013, FR-014, FR-015
-          aiAnalysis: {
-            similarityScore: p.similarityScore || '0.8% (Độc bản)',
-            similarityFlag: false,
-            isAiGenerated: false,
-            aiConfidence: '0.3% (Ảnh phim cơ học thật 99.7%)',
-            autoKeywords: ['#analog', '#filmphotography', '#grain', '#classic'],
-            verifiedAt: p.submittedAt || new Date().toISOString().slice(0, 10),
-          },
+          // Kết quả phân tích AI KHÔNG còn gắn tại đây: số liệu AI chỉ lấy từ
+          // backend qua submissionService.getAiAnalysis (bảng ai_analysis_results).
         });
       }
     }
@@ -362,14 +361,6 @@ export function getAllUnifiedSubmissions(): Submission[] {
           scan: js.metadata?.scanSpec || "Noritsu 3000x2000",
           scanSpec: js.metadata?.scanSpec || "Noritsu 3000x2000",
           negative: "Lưu kho",
-        },
-        aiAnalysis: {
-          similarityScore: '1.2% (Độc bản)',
-          similarityFlag: false,
-          isAiGenerated: false,
-          aiConfidence: '0.1% (Ảnh phim hóa chất chuẩn)',
-          autoKeywords: ['#film', '#classic', '#noritsu'],
-          verifiedAt: js.submittedAt,
         },
       });
     }

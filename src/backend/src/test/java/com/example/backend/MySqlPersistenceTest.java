@@ -21,6 +21,7 @@ import org.springframework.test.context.*;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.*;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.flywaydb.core.Flyway;
 
 import java.util.concurrent.*;
 
@@ -126,7 +127,9 @@ class MySqlPersistenceTest {
                         ports,
                         mock(ImageValidator.class),
                         mock(TransactionalImages.class),
-                        entityManager);
+                        entityManager,
+                        mock(PerceptualDuplicateService.class),
+                        mock(AiModuleAnalysisService.class));
         var q = MetadataTest.valid();
         var edited =
                 new SubmissionRequest(
@@ -204,8 +207,12 @@ class MySqlPersistenceTest {
     @Autowired FilmRollRepository rolls;
     @Autowired FrameRepository frames;
     @Autowired SubmissionRepository submissions;
+    @Autowired ContestRegistrationRepository registrations;
+    @Autowired ContestRepository contests;
+    @Autowired UserRepository users;
     @Autowired PlatformTransactionManager txManager;
     @Autowired jakarta.persistence.EntityManager entityManager;
+    @Autowired Flyway flyway;
 
     FilmRoll roll() {
         FilmRoll r = new FilmRoll();
@@ -242,6 +249,7 @@ class MySqlPersistenceTest {
 
     @Test
     void migrationAndCrudOnRealMySql() {
+        assertThat(flyway.info().current().getDescription()).isEqualTo("initial schema");
         FilmRoll r = roll();
         Frame f = frame(r, 1);
         Submission s = submission(f);
@@ -257,6 +265,30 @@ class MySqlPersistenceTest {
         rolls.delete(r);
         rolls.flush();
         assertThat(rolls.findById(r.getId())).isEmpty();
+    }
+
+    @Test
+    void registrationPersistsUuidUserIdentity() {
+        User user = new User();
+        user.setName("Test participant");
+        user.setEmail("participant-" + java.util.UUID.randomUUID() + "@example.test");
+        user.setPassword("not-a-real-password");
+        user = users.saveAndFlush(user);
+
+        Contest contest = new Contest();
+        contest.setTitle("Registration migration test");
+        contest.setStartDate(java.time.LocalDateTime.now().minusDays(1));
+        contest.setEndDate(java.time.LocalDateTime.now().plusDays(2));
+        contest = contests.saveAndFlush(contest);
+
+        ContestRegistration registration = new ContestRegistration();
+        registration.setContest(contest);
+        registration.setUserId(user.getId());
+        registration.setStatus(com.example.backend.enums.RegistrationStatus.PENDING);
+        registration = registrations.saveAndFlush(registration);
+
+        ContestRegistration saved = registrations.findById(registration.getId()).orElseThrow();
+        assertThat(saved.getUserId()).isEqualTo(user.getId());
     }
 
     @Test
@@ -390,7 +422,11 @@ class MySqlPersistenceTest {
                                 com.example.backend.storage.ImageValidator.class),
                         org.mockito.Mockito.mock(
                                 com.example.backend.storage.TransactionalImages.class),
-                        entityManager);
+                        entityManager,
+                        org.mockito.Mockito.mock(
+                                com.example.backend.service.PerceptualDuplicateService.class),
+                        org.mockito.Mockito.mock(
+                                com.example.backend.service.AiModuleAnalysisService.class));
         var pool = Executors.newFixedThreadPool(2);
         Callable<Integer> review =
                 () -> {

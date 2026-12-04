@@ -11,9 +11,9 @@ import com.example.backend.enums.RegistrationStatus;
 
 @Repository
 public interface ContestRegistrationRepository extends JpaRepository<ContestRegistration, Long> {
-    boolean existsByContestIdAndUserId(Long contestId, Long userId);
-    Optional<ContestRegistration> findByContestIdAndUserId(Long contestId, Long userId);
+    boolean existsByContestIdAndUserId(Long contestId, String userId);
+    Optional<ContestRegistration> findByContestIdAndUserId(Long contestId, String userId);
     List<ContestRegistration> findByContestId(Long contestId);
     List<ContestRegistration> findByContestIdAndStatus(Long contestId, RegistrationStatus status);
-    List<ContestRegistration> findByUserId(Long userId);
+    List<ContestRegistration> findByUserId(String userId);
 }

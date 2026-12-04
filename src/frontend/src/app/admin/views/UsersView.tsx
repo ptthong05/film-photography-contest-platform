@@ -5,7 +5,7 @@ import { UserManagementTable } from '../components/UserManagementTable';
 import { ROLE_INFO, STATUS_INFO, type AdminUser, type UserDraft, type UserRole, type UserStatus } from '../types/adminUser';
 import { AdminUserDetailPage } from './AdminUserDetailPage';
 import { AdminUserEditPage } from './AdminUserEditPage';
-import { unifiedUserService, type UnifiedUser } from '../../../services/unifiedUserService';
+import { adminOperationsService } from '../../../services/adminOperationsService';
 
 // Dữ liệu quản lý người dùng toàn hệ thống, đồng bộ giữa Admin & Organizer
 type RoleFilter = UserRole | 'ALL';
@@ -29,46 +29,39 @@ const EMPTY_DRAFT: UserDraft = {
   status: 'ACTIVE',
 };
 
+function isUserStatus(status: string): status is UserStatus {
+  return status === 'ACTIVE' || status === 'SUSPENDED' || status === 'LOCKED';
+}
+
 /** Màn hình Admin > Quản lý người dùng; lấy dữ liệu thật từ CSDL MySQL bảng users */
 export function UsersView() {
-  const [users, setUsers] = useState<UnifiedUser[]>(() => unifiedUserService.getAllUsers());
+  const [users, setUsers] = useState<AdminUser[]>([]);
   const [isLoadingDb, setIsLoadingDb] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
-  // Hàm tải dữ liệu người dùng thật từ CSDL MySQL qua API /api/users
   const fetchDbUsers = useCallback(async () => {
     setIsLoadingDb(true);
+    setLoadError(null);
     try {
-      const response = await fetch('http://localhost:8081/api/users');
-      if (response.ok) {
-        const dbUsers: Array<{
-          id: string;
-          name: string;
-          email: string;
-          phone?: string;
-          role: UserRole;
-          status?: string;
-        }> = await response.json();
-
-        if (Array.isArray(dbUsers) && dbUsers.length > 0) {
-          const mappedUsers: UnifiedUser[] = dbUsers.map((u) => ({
-            id: u.id,
-            fullName: u.name,
-            email: u.email,
-            phone: u.phone,
-            role: u.role,
-            status: (u.status === 'LOCKED' ? 'LOCKED' : u.status === 'SUSPENDED' ? 'SUSPENDED' : 'ACTIVE') as UserStatus,
-            contestCount: u.role === 'ADMIN' ? 8 : u.role === 'ORGANIZER' ? 4 : 0,
-            joinedAt: '2025-01-10',
-            submissionCount: u.role === 'PARTICIPANT' ? 2 : 0,
-          }));
-
-          // Đồng bộ trực tiếp 100% CSDL MySQL thật: ghi đè danh sách người dùng chính xác
-          setUsers(mappedUsers);
-          unifiedUserService.saveAllUsers(mappedUsers);
+      const dbUsers = await adminOperationsService.getUsers();
+      const mappedUsers: AdminUser[] = dbUsers.map((user) => {
+        if (!isUserStatus(user.status)) {
+          throw new Error(`Trạng thái tài khoản không được hỗ trợ: ${user.status}`);
         }
-      }
-    } catch (e) {
-      console.warn('Backend chưa sẵn sàng hoặc ngoại tuyến, sử dụng dữ liệu cục bộ:', e);
+        return {
+          id: user.id,
+          fullName: user.name,
+          email: user.email,
+          phone: user.phone ?? undefined,
+          role: user.role,
+          status: user.status,
+          joinedAt: '—',
+        };
+      });
+      setUsers(mappedUsers);
+    } catch (error: unknown) {
+      setUsers([]);
+      setLoadError(error instanceof Error ? error.message : 'Không thể tải người dùng từ backend.');
     } finally {
       setIsLoadingDb(false);
     }
@@ -76,11 +69,6 @@ export function UsersView() {
 
   useEffect(() => {
     fetchDbUsers();
-    const handleSync = () => {
-      setUsers(unifiedUserService.getAllUsers());
-    };
-    window.addEventListener('usersChanged', handleSync);
-    return () => window.removeEventListener('usersChanged', handleSync);
   }, [fetchDbUsers]);
   const [activeTab, setActiveTab] = useState<RoleFilter>('ALL');
   const [roleFilter, setRoleFilter] = useState<RoleFilter>('ALL');
@@ -110,8 +98,8 @@ export function UsersView() {
     ).sort((a, b) => {
       if (sortOrder === 'name') return a.fullName.localeCompare(b.fullName, 'vi');
       return sortOrder === 'oldest'
-        ? a.joinedAt.localeCompare(b.joinedAt)
-        : b.joinedAt.localeCompare(a.joinedAt);
+        ? (a.joinedAt ?? '').localeCompare(b.joinedAt ?? '')
+        : (b.joinedAt ?? '').localeCompare(a.joinedAt ?? '');
     });
   }, [users, activeTab, roleFilter, statusFilter, search, sortOrder]);
 
@@ -140,105 +128,71 @@ export function UsersView() {
     const fullName = draft.fullName.trim();
     const email = draft.email.trim().toLowerCase();
     const phone = draft.phone?.trim() || null;
-    const password = draft.password?.trim() || '123456';
+    const password = draft.password?.trim();
 
     try {
       if (editingUser) {
-        const res = await fetch(`http://localhost:8081/api/users/${editingUser.id}`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            name: fullName,
-            email,
-            phone,
-            password: draft.password?.trim() || undefined,
-            role: draft.role,
-          }),
+        await adminOperationsService.updateUser(editingUser.id, {
+          name: fullName, email, phone, password: password || undefined, role: draft.role,
         });
-        if (!res.ok) {
-          const errData = await res.json().catch(() => null);
-          throw new Error(errData?.message || 'Cập nhật tài khoản thất bại!');
-        }
-        showToast('Đã cập nhật thông tin người dùng trong CSDL thành công.', 'success');
       } else {
-        const res = await fetch('http://localhost:8081/api/users', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            name: fullName,
-            email,
-            phone,
-            password,
-            role: draft.role,
-          }),
-        });
-        if (!res.ok) {
-          const errData = await res.json().catch(() => null);
-          throw new Error(errData?.message || 'Tạo tài khoản thất bại (Email hoặc SĐT đã tồn tại)!');
+        if (!password) throw new Error('Vui lòng nhập mật khẩu ban đầu.');
+        const body = { name: fullName, email, phone, password, role: draft.role };
+        if (draft.role === 'ORGANIZER' || draft.role === 'JUDGE') {
+          await adminOperationsService.provisionStaffAccount({
+            name: fullName, email, phone, temporaryPassword: password, role: draft.role,
+          });
+        } else {
+          await adminOperationsService.createUser(body);
         }
-        showToast(`Đã cấp tài khoản thành công cho role ${draft.role}. Bắt buộc đổi mật khẩu khi đăng nhập lần đầu.`, 'success');
       }
       await fetchDbUsers();
+      showToast(editingUser
+        ? 'Đã cập nhật tài khoản trên hệ thống.'
+        : `Đã cấp tài khoản ${draft.role} trên hệ thống.`, 'success');
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Lỗi khi lưu dữ liệu vào CSDL!';
-      showToast(msg, 'error');
-      if (editingUser) {
-        unifiedUserService.updateUser(editingUser.id, { ...draft, fullName, email, phone: phone || undefined });
-      } else {
-        unifiedUserService.addUser({
-          id: `u-${Date.now()}`,
-          fullName,
-          email,
-          phone: phone || undefined,
-          role: draft.role,
-          status: draft.status,
-          contestCount: 0,
-          submissionCount: 0,
-          joinedAt: new Date().toLocaleDateString('sv-SE'),
-        });
-      }
-      setUsers(unifiedUserService.getAllUsers());
+      throw err instanceof Error ? err : new Error('Lỗi khi lưu dữ liệu vào CSDL!');
     }
     setEditingUser(null);
     setIsCreatingUser(false);
   };
 
-  const changeStatus = async (id: string, status: UserStatus) => {
+  const changeStatus = async (id: string, status: 'ACTIVE' | 'LOCKED') => {
     try {
-      await fetch(`http://localhost:8081/api/users/${id}/status`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status }),
-      });
-    } catch {}
-    unifiedUserService.updateUserStatus(id, status);
-    setUsers((prev) => prev.map((u) => (u.id === id ? { ...u, status } : u)));
-    if (detailUser && detailUser.id === id) {
-      setDetailUser((prev) => (prev ? { ...prev, status } : null));
+      await adminOperationsService.updateUserStatus(id, status);
+      await fetchDbUsers();
+      setDetailUser((previous) => previous?.id === id ? { ...previous, status } : previous);
+      showToast('Đã thay đổi trạng thái tài khoản trên hệ thống.', 'success');
+    } catch (error: unknown) {
+      showToast(error instanceof Error ? error.message : 'Không thể cập nhật trạng thái tài khoản.', 'error');
     }
-    showToast('Đã thay đổi trạng thái tài khoản thành công.', 'success');
     setOpenMenuId(null);
   };
 
   const deleteUser = async (user: AdminUser) => {
     if (!window.confirm(`Xóa "${user.fullName}" khỏi CSDL người dùng?`)) return;
     try {
-      await fetch(`http://localhost:8081/api/users/${user.id}`, {
-        method: 'DELETE',
-      });
-    } catch {}
-    unifiedUserService.deleteUser(user.id);
-    setUsers((prev) => prev.filter((u) => u.id !== user.id));
-    setSelectedIds((previous) => { const next = new Set(previous); next.delete(user.id); return next; });
-    showToast('Đã xóa người dùng khỏi CSDL thành công.', 'success');
-    setOpenMenuId(null);
+      await adminOperationsService.deleteUser(user.id);
+      await fetchDbUsers();
+      setSelectedIds((previous) => { const next = new Set(previous); next.delete(user.id); return next; });
+      showToast('Đã xóa tài khoản khỏi hệ thống.', 'success');
+      setOpenMenuId(null);
+    } catch (error: unknown) {
+      showToast(error instanceof Error ? error.message : 'Không thể xóa tài khoản.', 'error');
+    }
   };
 
-  const updateSelectedStatus = (status: UserStatus) => {
-    selectedIds.forEach((id) => unifiedUserService.updateUserStatus(id, status));
-    setUsers(unifiedUserService.getAllUsers());
+  const updateSelectedStatus = async (status: 'ACTIVE' | 'LOCKED') => {
+    const results = await Promise.allSettled(
+      [...selectedIds].map((id) => adminOperationsService.updateUserStatus(id, status)),
+    );
+    await fetchDbUsers();
     setSelectedIds(new Set());
-    showToast('Đã cập nhật các tài khoản được chọn.', 'success');
+    const failed = results.filter((result) => result.status === 'rejected').length;
+    showToast(failed
+      ? `Không thể cập nhật ${failed} tài khoản; danh sách đã được tải lại từ hệ thống.`
+      : 'Đã cập nhật trạng thái các tài khoản trên hệ thống.',
+    failed ? 'error' : 'success');
   };
   const toggleSelected = (id: string) => {
     setSelectedIds((previous) => {
@@ -286,6 +240,13 @@ export function UsersView() {
   return (
     <section aria-label="Quản lý người dùng" className="relative space-y-4">
       <Toast toast={toast} onClose={() => setToast(null)} />
+      {loadError && (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+          <span>{loadError}</span>
+          <button type="button" onClick={() => void fetchDbUsers()} className="font-semibold underline">Thử tải lại</button>
+        </div>
+      )}
+      {isLoadingDb && <p role="status" className="text-sm text-slate-500">Đang tải tài khoản từ backend...</p>}
       <div className="flex justify-end">
         <button type="button" onClick={openCreate}
           className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-blue-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600">
@@ -358,7 +319,7 @@ export function UsersView() {
         {selectedIds.size > 0 && (
           <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 bg-blue-50 px-4 py-3 text-xs text-blue-900 sm:text-sm">
             <span className="mr-2 font-semibold">Đã chọn {selectedIds.size} tài khoản</span>
-            <button type="button" onClick={() => updateSelectedStatus('SUSPENDED')} className="rounded-lg border border-blue-200 bg-white px-3 py-1.5 hover:bg-blue-100">Tạm khóa</button>
+            <button type="button" onClick={() => updateSelectedStatus('LOCKED')} className="rounded-lg border border-blue-200 bg-white px-3 py-1.5 hover:bg-blue-100">Khóa</button>
             <button type="button" onClick={() => updateSelectedStatus('ACTIVE')} className="rounded-lg border border-blue-200 bg-white px-3 py-1.5 hover:bg-blue-100">Kích hoạt</button>
             <button type="button" onClick={() => setSelectedIds(new Set())} className="ml-auto text-blue-700 underline">Bỏ chọn</button>
           </div>

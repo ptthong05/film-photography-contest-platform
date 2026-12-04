@@ -1,0 +1,13 @@
+source_file,candidate_file,rationale
+cinestill800t_half_10.jpg,cinestill800t_half_16.jpg,Similar white film-box composition with different products
+cinestill800t_half_5.jpg,cinestill800t_half_9.jpg,Similar white film-box composition with different products
+portra400_135_2.jpg,portra400_135_4.jpg,Similar tabletop framing with different film rolls
+cinestill800t_half_1.jpg,cinestill800t_half_5.jpg,Film-package collage versus a single distinct package
+portra400_135_1.jpg,velvia50_half_5.jpg,Distinct city and snowy-branch scenes with high hash similarity
+cinestill800t_half_11.jpg,cinestill800t_half_5.jpg,Camera-and-film arrangement versus a distinct film package
+provia100_135_1.jpg,velvia50_half_0.jpg,Distinct outdoor landscape scenes with similar tonal structure
+provia100_135_1.jpg,superia400_135_1.jpg,Distinct outdoor scenes with similar tonal structure
+velvia50_half_3.jpg,velvia50_half_4.jpg,Distinct mountain scenes with similar cloud structure
+velvia50_half_6.jpg,velvia50_half_7.jpg,Distinct snowy scenes with similar bright tonal structure
+portra400_135_2.jpg,portra400_135_3.jpg,Film-roll still life versus a distinct camera still life
+cinestill800t_half_14.jpg,cinestill800t_half_9.jpg,Similar white film-box composition with different products

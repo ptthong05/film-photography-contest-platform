@@ -1,14 +1,14 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo } from 'react';
 import type { Portal } from '../../../../types/portal';
 import { Navbar } from '../Navbar';
 import { Footer } from '../Footer';
 import {
-  LEADERBOARD_AUTHORS,
   LEADERBOARD_PHOTOS,
-  type PhotographerRankItem,
   type PhotoRankItem,
 } from './data';
-import { getTop10RankedPhotographers } from '../../../../services/publishedAwardService';
+import { StateMessage } from '../../../../components/StateMessage';
+import { useFetch } from '../../../../hooks/useFetch';
+import { leaderboardService } from '../../../../services/leaderboardService';
 import {
   Trophy,
   ChevronDown,
@@ -108,8 +108,6 @@ export function LeaderboardPage({
   onOpenContestDetail,
 }: LeaderboardPageProps) {
   const [activeTab, setActiveTab] = useState<'author' | 'work'>('author');
-  const [timeFilter, setTimeFilter] = useState<string>('all');
-  const [contestFilter, setContestFilter] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
 
   // Handle navigation from Navbar
@@ -130,25 +128,17 @@ export function LeaderboardPage({
   };
 
   // Filter Authors
-  const [authorList, setAuthorList] = useState<PhotographerRankItem[]>(getTop10RankedPhotographers);
-
-  useEffect(() => {
-    setAuthorList(getTop10RankedPhotographers());
-    const handleStorage = () => setAuthorList(getTop10RankedPhotographers());
-    window.addEventListener('storage', handleStorage);
-    return () => window.removeEventListener('storage', handleStorage);
-  }, []);
+  const leaderboard = useFetch(leaderboardService.getTopParticipants);
+  const authorList = leaderboard.data ?? [];
 
   const filteredAuthors = useMemo(() => {
     return authorList.filter((author) => {
       const matchSearch =
         searchQuery.trim() === '' ||
-        author.name.toLowerCase().includes(searchQuery.toLowerCase());
-      const matchTime = timeFilter === 'all' || author.year === timeFilter;
-      const matchContest = contestFilter === 'all' || author.contestId === contestFilter;
-      return matchSearch && matchTime && matchContest;
+        author.participantName.toLowerCase().includes(searchQuery.toLowerCase());
+      return matchSearch;
     });
-  }, [authorList, searchQuery, timeFilter, contestFilter]);
+  }, [authorList, searchQuery]);
 
   // Filter Photos
   const filteredPhotos = useMemo(() => {
@@ -157,11 +147,9 @@ export function LeaderboardPage({
         searchQuery.trim() === '' ||
         photo.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
         photo.authorName.toLowerCase().includes(searchQuery.toLowerCase());
-      const matchTime = timeFilter === 'all' || photo.year === timeFilter;
-      const matchContest = contestFilter === 'all' || photo.contestId === contestFilter;
-      return matchSearch && matchTime && matchContest;
+      return matchSearch;
     });
-  }, [searchQuery, timeFilter, contestFilter]);
+  }, [searchQuery]);
 
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col text-slate-800">
@@ -201,51 +189,21 @@ export function LeaderboardPage({
             Bảng xếp hạng cá nhân
           </button>
           <button
-            onClick={() => setActiveTab('work')}
-            className={`pb-3 text-sm sm:text-base font-semibold transition-all relative cursor-pointer ${
+            disabled
+            title="Backend chưa cung cấp API xếp hạng tác phẩm"
+            className={`pb-3 text-sm sm:text-base font-semibold transition-all relative cursor-not-allowed ${
               activeTab === 'work'
                 ? 'text-blue-600 border-b-2 border-blue-600 -mb-px'
                 : 'text-slate-500 hover:text-slate-800'
             }`}
           >
-            Bảng xếp hạng tác phẩm
+            Bảng xếp hạng tác phẩm (chưa có API)
           </button>
         </div>
 
         {/* Filter Controls Bar */}
         <div className="flex flex-wrap items-center justify-between gap-4 mt-6 mb-6">
           <div className="flex flex-wrap items-center gap-3">
-            {/* Filter 1: Time */}
-            <div className="relative">
-              <select
-                value={timeFilter}
-                onChange={(e) => setTimeFilter(e.target.value)}
-                className="appearance-none bg-white border border-slate-200/90 rounded-xl px-4 py-2 pr-9 text-xs sm:text-sm font-medium text-slate-700 shadow-xs hover:border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500/20 cursor-pointer"
-              >
-                <option value="all">Tất cả thời gian</option>
-                <option value="2025">Năm 2025</option>
-                <option value="2024">Năm 2024</option>
-                <option value="2023">Năm 2023</option>
-              </select>
-              <ChevronDown className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            </div>
-
-            {/* Filter 2: Contest */}
-            <div className="relative">
-              <select
-                value={contestFilter}
-                onChange={(e) => setContestFilter(e.target.value)}
-                className="appearance-none bg-white border border-slate-200/90 rounded-xl px-4 py-2 pr-9 text-xs sm:text-sm font-medium text-slate-700 shadow-xs hover:border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500/20 cursor-pointer"
-              >
-                <option value="all">Tất cả cuộc thi</option>
-                <option value="analog-2025">Analog Moments 2025</option>
-                <option value="analog-2024">Analog Moments 2024</option>
-                <option value="monochrome">Monochrome Film Spirit</option>
-                <option value="vintage">The Vintage Look 2024</option>
-                <option value="city">Film & City Exhibition</option>
-              </select>
-              <ChevronDown className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            </div>
           </div>
 
           {/* Quick Search */}
@@ -278,18 +236,22 @@ export function LeaderboardPage({
               <div className="bg-[#f2f7fd] border-b border-slate-100 flex items-center px-4 sm:px-6 py-3.5 text-xs font-semibold text-blue-900/80 uppercase tracking-wider min-w-[620px]">
                 <div className="w-16 text-center">#</div>
                 <div className="flex-1 pl-2">Nhiếp ảnh gia</div>
-                <div className="w-28 sm:w-32 text-center">Số bài dự thi</div>
-                <div className="w-36 sm:w-44 text-center">Giải thưởng</div>
+                <div className="w-28 sm:w-32 text-center">Tổng số giải</div>
+                <div className="w-36 sm:w-44 text-center">Giải theo hạng</div>
                 <div className="w-28 sm:w-32 text-right pr-2">Điểm tổng</div>
               </div>
 
               {/* Table Rows */}
               <div className="divide-y divide-slate-100 min-w-[620px]">
-                {filteredAuthors.length > 0 ? (
+                {leaderboard.isLoading ? (
+                  <StateMessage message="Đang tải bảng xếp hạng..." />
+                ) : leaderboard.error ? (
+                  <StateMessage message={leaderboard.error} isError />
+                ) : filteredAuthors.length > 0 ? (
                   filteredAuthors.map((item) => (
                     <div
-                      key={item.id}
-                      onClick={() => onOpenAuthorProfile && onOpenAuthorProfile(item.name)}
+                      key={item.participantId}
+                      onClick={() => onOpenAuthorProfile && onOpenAuthorProfile(item.participantName)}
                       className="flex items-center px-4 sm:px-6 py-3.5 hover:bg-blue-50/40 transition-colors cursor-pointer group"
                     >
                       {/* Rank Column */}
@@ -304,11 +266,9 @@ export function LeaderboardPage({
                       {/* Photographer Info Column */}
                       <div className="flex-1 pl-2 flex items-center gap-3 min-w-0">
                         <div className="relative shrink-0">
-                          <img
-                            src={item.avatar}
-                            alt={item.name}
-                            className="w-10 h-10 sm:w-11 sm:h-11 rounded-full object-cover ring-2 ring-slate-100 group-hover:ring-blue-400 transition-all shadow-xs"
-                          />
+                          <span aria-hidden="true" className="flex w-10 h-10 sm:w-11 sm:h-11 items-center justify-center rounded-full bg-blue-100 font-bold text-blue-800 ring-2 ring-slate-100 group-hover:ring-blue-400">
+                            {item.participantName.split(/\s+/).slice(-2).map((part) => part[0]).join('').toLocaleUpperCase('vi-VN')}
+                          </span>
                           {item.rank === 1 && (
                             <span className="absolute -top-1 -right-1 w-4 h-4 bg-amber-400 rounded-full flex items-center justify-center text-[10px] shadow-xs text-white">
                               👑
@@ -317,35 +277,39 @@ export function LeaderboardPage({
                         </div>
                         <div className="min-w-0">
                           <h4 className="font-semibold text-slate-900 text-sm group-hover:text-blue-600 transition-colors truncate">
-                            {item.name}
+                            {item.participantName}
                           </h4>
                           <span className="text-xs text-slate-400 flex items-center gap-1">
-                            <User className="w-3 h-3" /> Thành viên tích cực
+                            <User className="w-3 h-3" /> Có giải thưởng đã công bố
                           </span>
                         </div>
                       </div>
 
                       {/* Submission count */}
                       <div className="w-28 sm:w-32 text-center font-medium text-slate-700 text-sm">
-                        {item.submissionCount}
+                        {item.totalAwards}
                       </div>
 
                       {/* Prizes Trophies: Gold, Silver, Bronze */}
                       <div className="w-36 sm:w-44 flex items-center justify-center gap-3 sm:gap-4 text-xs font-semibold">
                         {/* Gold Trophy */}
-                        <div className="flex items-center gap-1 text-amber-600" title={`${item.gold} Giải Vàng / Nhất`}>
+                        <div className="flex items-center gap-1 text-amber-600" title={`${item.firstAwards} Giải Nhất`}>
                           <Trophy className="w-4 h-4 fill-amber-400 text-amber-500 shrink-0" />
-                          <span>{item.gold}</span>
+                          <span>{item.firstAwards}</span>
                         </div>
                         {/* Silver Trophy */}
-                        <div className="flex items-center gap-1 text-slate-500" title={`${item.silver} Giải Bạc / Nhì`}>
+                        <div className="flex items-center gap-1 text-slate-500" title={`${item.secondAwards} Giải Nhì`}>
                           <Trophy className="w-4 h-4 fill-slate-300 text-slate-400 shrink-0" />
-                          <span>{item.silver}</span>
+                          <span>{item.secondAwards}</span>
                         </div>
                         {/* Bronze Trophy */}
-                        <div className="flex items-center gap-1 text-amber-700/80" title={`${item.bronze} Giải Đồng / Ba`}>
+                        <div className="flex items-center gap-1 text-amber-700/80" title={`${item.thirdAwards} Giải Ba`}>
                           <Trophy className="w-4 h-4 fill-amber-600 text-amber-700 shrink-0" />
-                          <span>{item.bronze}</span>
+                          <span>{item.thirdAwards}</span>
+                        </div>
+                        <div className="flex items-center gap-1 text-violet-600" title={`${item.honorableAwards} Giải Khuyến khích`}>
+                          <Award className="w-4 h-4 shrink-0" />
+                          <span>{item.honorableAwards}</span>
                         </div>
                       </div>
 
@@ -490,7 +454,7 @@ export function LeaderboardPage({
                 Quy chế tính điểm bảng xếp hạng
               </h3>
               <p className="text-slate-600 text-xs sm:text-sm mt-0.5">
-                Điểm số được tổng hợp tự động dựa trên số giải thưởng (Vàng: 100đ, Bạc: 60đ, Đồng: 40đ), điểm số từ ban giám khảo và số lượng tác phẩm hợp lệ.
+                Điểm được tính từ các kết quả đã công bố: giải Nhất 10 điểm, giải Nhì 7 điểm, giải Ba 5 điểm và giải Khuyến khích 3 điểm.
               </p>
             </div>
           </div>
