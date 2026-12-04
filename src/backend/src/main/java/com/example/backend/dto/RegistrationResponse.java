@@ -9,7 +9,7 @@ public class RegistrationResponse {
     private Long id;
     private Long contestId;
     private String contestTitle;
-    private Long userId;
+    private String userId;
     private RegistrationStatus status;
     private String note;
     private LocalDateTime registeredAt;
@@ -42,11 +42,11 @@ public class RegistrationResponse {
         this.contestTitle = contestTitle;
     }
 
-    public Long getUserId() {
+    public String getUserId() {
         return userId;
     }
 
-    public void setUserId(Long userId) {
+    public void setUserId(String userId) {
         this.userId = userId;
     }
 
