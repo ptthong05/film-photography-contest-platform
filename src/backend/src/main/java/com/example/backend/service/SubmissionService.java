@@ -1,9 +1,10 @@
 package com.example.backend.service;
 
-import com.example.backend.enums.Role;
-import com.example.backend.enums.SubmissionStatus;
+import com.example.backend.dto.AiAnalysisResultResponse;
 import com.example.backend.dto.*;
 import com.example.backend.entity.*;
+import com.example.backend.enums.Role;
+import com.example.backend.enums.SubmissionStatus;
 import com.example.backend.integration.*;
 import com.example.backend.repository.*;
 import com.example.backend.storage.*;
@@ -17,6 +18,7 @@ import org.springframework.web.multipart.MultipartFile;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 
 @Service
 @Profile("tv3")
@@ -30,6 +32,8 @@ public class SubmissionService {
     private final ImageValidator validator;
     private final TransactionalImages images;
     private final jakarta.persistence.EntityManager entityManager;
+    private final PerceptualDuplicateService perceptualDuplicateService;
+    private final AiModuleAnalysisService aiModuleAnalysisService;
 
     public SubmissionService(
             SubmissionRepository s,
@@ -39,7 +43,9 @@ public class SubmissionService {
             IntegrationPorts p,
             ImageValidator v,
             TransactionalImages i,
-            jakarta.persistence.EntityManager entityManager) {
+            jakarta.persistence.EntityManager entityManager,
+            PerceptualDuplicateService perceptualDuplicateService,
+            AiModuleAnalysisService aiModuleAnalysisService) {
         submissions = s;
         frames = f;
         rolls = r;
@@ -48,6 +54,8 @@ public class SubmissionService {
         validator = v;
         images = i;
         this.entityManager = entityManager;
+        this.perceptualDuplicateService = perceptualDuplicateService;
+        this.aiModuleAnalysisService = aiModuleAnalysisService;
     }
 
     public SubmissionResponse create(
@@ -71,7 +79,10 @@ public class SubmissionService {
         apply(s, q, frame);
         setMain(s, images.upload(main));
         if (neg != null) setNegative(s, images.upload(neg));
-        return SubmissionResponse.from(submissions.saveAndFlush(s));
+        Submission saved = submissions.saveAndFlush(s);
+        AiAnalysisResult analysis = perceptualDuplicateService.analyze(saved.getId(), saved.getContestId(), main);
+        aiModuleAnalysisService.enqueue(analysis, saved);
+        return SubmissionResponse.from(saved);
     }
 
     public List<SubmissionResponse> mine() {
@@ -87,7 +98,10 @@ public class SubmissionService {
             ports.contests().lockManagement(contestId, a);
             ids = java.util.Set.of(contestId);
         }
-        return submissions.findByContestIdIn(ids).stream().map(SubmissionResponse::from).toList();
+        return submissions.findByContestIdIn(ids).stream()
+                .map(SubmissionResponse::from)
+                .map(this::enrich)
+                .toList();
     }
 
     public SubmissionResponse get(String id) {
@@ -95,7 +109,30 @@ public class SubmissionService {
         Submission s = find(id);
         if (a.role() == Role.PARTICIPANT) owned(s, a);
         else ports.contests().lockManagement(s.getContestId(), a);
-        return SubmissionResponse.from(s);
+        return enrich(SubmissionResponse.from(s));
+    }
+
+    public Optional<AiAnalysisResultResponse> getAiAnalysis(String id) {
+        Actor actor = actors.require(Role.ORGANIZER, Role.ADMIN);
+        Submission submission = find(id);
+        ports.contests().lockManagement(submission.getContestId(), actor);
+        return perceptualDuplicateService.latest(id).map(analysis -> {
+            String matchedSubmissionId = analysis.matchedSubmissionId();
+            if (matchedSubmissionId == null) {
+                return analysis;
+            }
+            return submissions.findById(matchedSubmissionId)
+                    .filter(matched -> submission.getContestId().equals(matched.getContestId()))
+                    .map(matched -> analysis.withComparisonSubmission(matched.getId(), matched.getImageUrl()))
+                    .orElseGet(() -> analysis.withComparisonSubmission(null, null));
+        });
+    }
+
+    public AiAnalysisResultResponse retryAiAnalysis(String id) {
+        Actor actor = actors.require(Role.ORGANIZER, Role.ADMIN);
+        Submission submission = find(id);
+        ports.contests().lockManagement(submission.getContestId(), actor);
+        return aiModuleAnalysisService.retry(id, submission);
     }
 
     public SubmissionResponse update(
@@ -126,7 +163,13 @@ public class SubmissionService {
             images.deleteAfterCommit(s.getNegativePublicId());
             setNegative(s, images.upload(neg));
         }
-        return SubmissionResponse.from(submissions.saveAndFlush(s));
+        Submission saved = submissions.saveAndFlush(s);
+        if (main != null) {
+            AiAnalysisResult analysis = perceptualDuplicateService.analyze(
+                    saved.getId(), saved.getContestId(), main);
+            aiModuleAnalysisService.enqueue(analysis, saved);
+        }
+        return SubmissionResponse.from(saved);
     }
 
     public void delete(String id) {
@@ -139,6 +182,7 @@ public class SubmissionService {
         pending(s);
         images.deleteAfterCommit(s.getImagePublicId());
         images.deleteAfterCommit(s.getNegativePublicId());
+        perceptualDuplicateService.deleteBySubmission(s.getId());
         submissions.delete(s);
         submissions.flush();
     }
@@ -157,7 +201,33 @@ public class SubmissionService {
         s.setRejectionReason(q.status() == SubmissionStatus.REJECTED ? q.reason().trim() : null);
         s.setReviewedBy(a.id());
         s.setReviewedAt(Instant.now());
-        return SubmissionResponse.from(submissions.saveAndFlush(s));
+        return enrich(SubmissionResponse.from(submissions.saveAndFlush(s)));
+    }
+
+    /**
+     * Bổ sung tên cuộc thi + tên/email tác giả cho response phía quản lý: entity Submission
+     * chỉ giữ contestId/participantId nên SubmissionResponse.from() để trống các trường này.
+     * Tra bằng EntityManager sẵn có của service; không tra thấy (id lạ, bản ghi đã xoá)
+     * thì giữ nguyên giá trị null — không bịa dữ liệu.
+     */
+    private SubmissionResponse enrich(SubmissionResponse response) {
+        String contestTitle = null;
+        try {
+            Contest contest = entityManager.find(Contest.class, Long.valueOf(response.contestId()));
+            if (contest != null) contestTitle = contest.getTitle();
+        } catch (RuntimeException ignored) {
+            // contestId không phải số hoặc cuộc thi không còn — giữ contestTitle null.
+        }
+        User author = null;
+        try {
+            author = entityManager.find(User.class, response.participantId());
+        } catch (RuntimeException ignored) {
+            // Không tra được tác giả — giữ authorName/authorEmail null.
+        }
+        return response.withContext(
+                contestTitle,
+                author == null ? null : author.getName(),
+                author == null ? null : author.getEmail());
     }
 
     private Frame linked(SubmissionRequest q) {

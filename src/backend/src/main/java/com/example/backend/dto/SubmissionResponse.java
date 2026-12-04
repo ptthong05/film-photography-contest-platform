@@ -62,4 +62,39 @@ public record SubmissionResponse(
                 s.getReviewedAt(),
                 s.getVersion());
     }
+
+    /**
+     * Bản sao có bổ sung tên cuộc thi + tên/email tác giả. from() chỉ map từ entity
+     * Submission (không giữ các thông tin này) nên tầng service tra thêm từ DB và
+     * gắn vào response phía quản lý bằng hàm này; giá trị null được giữ nguyên.
+     */
+    public SubmissionResponse withContext(String contestTitle, String authorName, String authorEmail) {
+        return new SubmissionResponse(
+                id(),
+                code(),
+                contestId(),
+                contestTitle != null ? contestTitle : contestTitle(),
+                participantId(),
+                authorName != null ? authorName : authorName(),
+                authorEmail != null ? authorEmail : authorEmail(),
+                title(),
+                description(),
+                category(),
+                frameId(),
+                imageUrls(),
+                thumbnailUrls(),
+                negativeUrls(),
+                contactSheetUrl(),
+                metadata(),
+                status(),
+                rejectionReason(),
+                aiVerification(),
+                totalScore(),
+                prizeRank(),
+                resultPublished(),
+                submittedAt(),
+                reviewedBy(),
+                reviewedAt(),
+                version());
+    }
 }
