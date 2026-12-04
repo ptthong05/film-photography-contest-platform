@@ -34,8 +34,8 @@ public class ContestRegistration {
     @JoinColumn(name = "contest_id", nullable = false)
     private Contest contest;
 
-    @Column(name = "user_id", nullable = false)
-    private Long userId;
+    @Column(name = "user_id", nullable = false, length = 36)
+    private String userId;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
@@ -69,11 +69,11 @@ public class ContestRegistration {
         this.contest = contest;
     }
 
-    public Long getUserId() {
+    public String getUserId() {
         return userId;
     }
 
-    public void setUserId(Long userId) {
+    public void setUserId(String userId) {
         this.userId = userId;
     }
 
