@@ -1,16 +1,22 @@
-import { useState, useEffect, useMemo, type ReactNode } from 'react';
-import { Bell, Check, ChevronDown, Clock, House, LogOut, ShieldCheck, UserRound } from 'lucide-react';
+import { useState, useEffect, useCallback, type ReactNode } from 'react';
+import { Bell, ChevronDown, Clock, House, LogOut, ShieldCheck, UserRound } from 'lucide-react';
 import type { AdminView } from './AdminSidebar';
 import { readAdminDemoProfile } from '../views/ProfileView';
 import { authService } from '../../../services/authService';
+import {
+  adminOperationsService,
+  type AdminNotification,
+  type AdminNotificationType,
+} from '../../../services/adminOperationsService';
+import { formatRelativeTime } from '../../../utils/formatRelativeTime';
 
-interface AdminNotificationItem {
-  id: string;
-  title: string;
-  content: string;
-  time: string;
-  iconType: 'shield' | 'bell';
-}
+// Backend NotificationResponse chỉ có type/message/createdAt/isRead — tiêu đề suy từ type.
+const NOTIF_TITLES: Record<AdminNotificationType, string> = {
+  ASSIGNMENT: 'Phân công chấm thi',
+  DEADLINE: 'Nhắc hạn chấm thi',
+  NEW_SUBMISSION: 'Bài dự thi mới',
+  CRITERIA_UPDATE: 'Cập nhật tiêu chí chấm',
+};
 
 // Tiêu đề và mô tả của 9 màn hình Admin.
 const ADMIN_PAGE_INFO: Record<AdminView, { title: string; description: string }> = {
@@ -84,54 +90,31 @@ export function AdminHeader({
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
   const [isNotifOpen, setIsNotifOpen] = useState(false);
 
-  const ADMIN_DEFAULT_NOTIFS: AdminNotificationItem[] = useMemo(() => [
-    {
-      id: 'adm-1',
-      title: 'Cập nhật tài khoản mới',
-      content: 'Tài khoản Lý Thị L vừa hoàn tất xác minh giám khảo.',
-      time: '15 phút trước',
-      iconType: 'shield',
-    },
-    {
-      id: 'adm-2',
-      title: 'Bài dự thi mới cần rà soát',
-      content: 'Cuộc thi Analog Moments 2025 vừa nhận thêm 3 bài nộp.',
-      time: '1 giờ trước',
-      iconType: 'bell',
-    },
-  ], []);
+  // Thông báo thật từ GET /api/admin/notifications (P5). Trạng thái đã đọc do
+  // server quản lý qua field isRead — không còn dữ liệu cứng hay localStorage.
+  // Hiện chưa có producer nào gửi thông báo cho admin nên danh sách rỗng là
+  // kết quả đúng kỳ vọng, UI hiện "Chưa có thông báo".
+  const [notifications, setNotifications] = useState<AdminNotification[]>([]);
+  const [notifLoading, setNotifLoading] = useState(true);
+  const [notifError, setNotifError] = useState<string | null>(null);
 
-  const NOTIF_STORAGE_KEY = 'filmcontest_notif_unread_admin_v1';
-  const NOTIF_READ_IDS_KEY = 'filmcontest_notif_read_ids_admin_v1';
-
-  const [readIds, setReadIds] = useState<string[]>(() => {
-    if (typeof window === 'undefined') return [];
+  const loadNotifications = useCallback(async () => {
+    setNotifLoading(true);
+    setNotifError(null);
     try {
-      const saved = localStorage.getItem(NOTIF_READ_IDS_KEY);
-      if (saved) return JSON.parse(saved);
-      const unreadVal = localStorage.getItem(NOTIF_STORAGE_KEY);
-      if (unreadVal === '0') {
-        return ['adm-1', 'adm-2'];
-      }
-    } catch {}
-    return [];
-  });
-
-  const unreadCount = ADMIN_DEFAULT_NOTIFS.filter((n) => !readIds.includes(n.id)).length;
+      setNotifications(await adminOperationsService.getNotifications());
+    } catch (err) {
+      setNotifError(err instanceof Error ? err.message : 'Không tải được thông báo');
+    } finally {
+      setNotifLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
-    const handleSync = () => {
-      try {
-        const saved = localStorage.getItem(NOTIF_READ_IDS_KEY);
-        if (saved) setReadIds(JSON.parse(saved));
-        else if (localStorage.getItem(NOTIF_STORAGE_KEY) === '0') {
-          setReadIds(['adm-1', 'adm-2']);
-        }
-      } catch {}
-    };
-    window.addEventListener('notificationsRead', handleSync);
-    return () => window.removeEventListener('notificationsRead', handleSync);
-  }, []);
+    void loadNotifications();
+  }, [loadNotifications]);
+
+  const unreadCount = notifications.filter((n) => !n.isRead).length;
 
   // Lấy thông tin admin từ profile đã lưu và đồng bộ tức thì khi có cập nhật
   const [profile, setProfile] = useState(() => readAdminDemoProfile());
@@ -157,27 +140,24 @@ export function AdminHeader({
     action();
   };
 
-  const markAllRead = () => {
-    const allIds = ADMIN_DEFAULT_NOTIFS.map((n) => n.id);
-    setReadIds(allIds);
+  const markAllRead = async () => {
     try {
-      localStorage.setItem(NOTIF_READ_IDS_KEY, JSON.stringify(allIds));
-      localStorage.setItem(NOTIF_STORAGE_KEY, '0');
-      window.dispatchEvent(new Event('notificationsRead'));
-    } catch {}
+      await adminOperationsService.markAllNotificationsRead();
+      setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+    } catch {
+      setNotifError('Không đánh dấu đã đọc được. Thử lại sau.');
+    }
   };
 
-  const markItemRead = (id: string) => {
-    if (readIds.includes(id)) return;
-    const next = [...readIds, id];
-    setReadIds(next);
+  const markItemRead = async (id: string) => {
+    const target = notifications.find((n) => n.id === id);
+    if (!target || target.isRead) return;
     try {
-      localStorage.setItem(NOTIF_READ_IDS_KEY, JSON.stringify(next));
-      if (next.length >= ADMIN_DEFAULT_NOTIFS.length) {
-        localStorage.setItem(NOTIF_STORAGE_KEY, '0');
-      }
-      window.dispatchEvent(new Event('notificationsRead'));
-    } catch {}
+      const updated = await adminOperationsService.markNotificationRead(id);
+      setNotifications((prev) => prev.map((n) => (n.id === id ? updated : n)));
+    } catch {
+      setNotifError('Không đánh dấu đã đọc được. Thử lại sau.');
+    }
   };
 
   return (
@@ -242,7 +222,7 @@ export function AdminHeader({
                   {unreadCount > 0 && (
                     <button
                       type="button"
-                      onClick={markAllRead}
+                      onClick={() => void markAllRead()}
                       className="cursor-pointer text-xs font-medium text-blue-600 hover:text-blue-800"
                     >
                       Đã đọc
@@ -251,32 +231,55 @@ export function AdminHeader({
                 </div>
 
                 <div className="divide-y divide-slate-100 py-1">
-                  {ADMIN_DEFAULT_NOTIFS.map((notif) => {
-                    const isRead = readIds.includes(notif.id);
+                  {notifLoading && (
+                    <p className="px-2 py-4 text-center text-xs text-slate-500" role="status">
+                      Đang tải thông báo...
+                    </p>
+                  )}
+                  {!notifLoading && notifError && (
+                    <div className="px-2 py-3 text-center" role="alert">
+                      <p className="text-xs text-rose-600">{notifError}</p>
+                      <button
+                        type="button"
+                        onClick={() => void loadNotifications()}
+                        className="mt-1.5 cursor-pointer text-xs font-semibold text-blue-600 hover:text-blue-800"
+                      >
+                        Thử lại
+                      </button>
+                    </div>
+                  )}
+                  {!notifLoading && !notifError && notifications.length === 0 && (
+                    <p className="px-2 py-4 text-center text-xs text-slate-500" role="status">
+                      Chưa có thông báo
+                    </p>
+                  )}
+                  {!notifLoading && notifications.map((notif) => {
+                    const isRead = notif.isRead;
+                    const isSubmission = notif.type === 'NEW_SUBMISSION';
                     return (
                       <div
                         key={notif.id}
-                        onClick={() => markItemRead(notif.id)}
+                        onClick={() => void markItemRead(notif.id)}
                         className={`flex items-start gap-3 p-2.5 rounded-lg cursor-pointer transition ${
                           isRead ? 'opacity-60 bg-white hover:bg-slate-50' : 'bg-blue-50/40 hover:bg-blue-50'
                         }`}
                       >
                         <span
                           className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${
-                            notif.iconType === 'shield'
-                              ? 'bg-blue-100 text-blue-600'
-                              : 'bg-amber-100 text-amber-700'
+                            isSubmission
+                              ? 'bg-amber-100 text-amber-700'
+                              : 'bg-blue-100 text-blue-600'
                           }`}
                         >
-                          {notif.iconType === 'shield' ? <ShieldCheck size={15} /> : <Bell size={15} />}
+                          {isSubmission ? <Bell size={15} /> : <ShieldCheck size={15} />}
                         </span>
                         <div className="min-w-0 flex-1">
                           <p className={`text-xs font-semibold ${isRead ? 'text-slate-600' : 'text-slate-800'}`}>
-                            {notif.title}
+                            {NOTIF_TITLES[notif.type]}
                           </p>
-                          <p className="text-xs text-slate-500 mt-0.5">{notif.content}</p>
+                          <p className="text-xs text-slate-500 mt-0.5">{notif.message}</p>
                           <span className="mt-1 flex items-center gap-1 text-[10px] text-slate-400">
-                            <Clock size={11} /> {notif.time}
+                            <Clock size={11} /> {formatRelativeTime(notif.createdAt)}
                           </span>
                         </div>
                         {!isRead && (
