@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from 'react';
-import { Trophy, ArrowRight, Medal, Award, Sparkles, User } from 'lucide-react';
-import { getTop10RankedPhotographers } from '../../../services/publishedAwardService';
-import type { PhotographerRankItem } from './leaderboard/data';
+import React from 'react';
+import { Trophy, ArrowRight, Award, User } from 'lucide-react';
+import { StateMessage } from '../../../components/StateMessage';
+import { useFetch } from '../../../hooks/useFetch';
+import { leaderboardService } from '../../../services/leaderboardService';
 
 function RankMedalBadge({ rank }: { rank: 1 | 2 | 3 }) {
   if (rank === 1) {
@@ -67,14 +68,8 @@ export function LeaderboardSection({
   onViewAll?: () => void;
   onSelectAuthor?: (authorName: string) => void;
 }) {
-  const [top10, setTop10] = useState<PhotographerRankItem[]>(getTop10RankedPhotographers);
-
-  useEffect(() => {
-    setTop10(getTop10RankedPhotographers());
-    const handleStorage = () => setTop10(getTop10RankedPhotographers());
-    window.addEventListener('storage', handleStorage);
-    return () => window.removeEventListener('storage', handleStorage);
-  }, []);
+  const leaderboard = useFetch(leaderboardService.getTopParticipants);
+  const top10 = leaderboard.data ?? [];
 
   return (
     <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10" id="home-leaderboard">
@@ -116,19 +111,25 @@ export function LeaderboardSection({
           <div className="bg-[#f0f5fc] border-b border-slate-200/80 flex items-center px-4 sm:px-6 py-3.5 text-xs font-bold text-blue-950 uppercase tracking-wider min-w-[640px]">
             <div className="w-14 text-center">Thứ hạng</div>
             <div className="flex-1 pl-3">Thí sinh đạt giải</div>
-            <div className="w-28 text-center">Số bài dự thi</div>
-            <div className="w-40 text-center">Giải thưởng (Vàng / Bạc / Đồng)</div>
+            <div className="w-28 text-center">Tổng số giải</div>
+            <div className="w-40 text-center">Giải theo hạng</div>
             <div className="w-28 text-right pr-2">Điểm tổng</div>
           </div>
 
           {/* Body 10 hàng */}
           <div className="divide-y divide-slate-100 min-w-[640px]">
-            {top10.slice(0, 10).map((author, index) => {
-              const rank = index + 1;
+            {leaderboard.isLoading ? (
+              <StateMessage message="Đang tải bảng xếp hạng..." />
+            ) : leaderboard.error ? (
+              <StateMessage message={leaderboard.error} isError />
+            ) : top10.length === 0 ? (
+              <StateMessage message="Chưa có thí sinh đạt giải được công bố." />
+            ) : top10.slice(0, 10).map((author) => {
+              const rank = author.rank;
               return (
                 <div
-                  key={author.id || author.name}
-                  onClick={() => onSelectAuthor?.(author.name)}
+                  key={author.participantId}
+                  onClick={() => onSelectAuthor?.(author.participantName)}
                   className={`flex items-center px-4 sm:px-6 py-3.5 transition-colors cursor-pointer group ${
                     rank <= 3 ? 'bg-amber-50/20 hover:bg-amber-50/50' : 'hover:bg-slate-50'
                   }`}
@@ -147,11 +148,9 @@ export function LeaderboardSection({
                   {/* Info */}
                   <div className="flex-1 pl-3 flex items-center gap-3 min-w-0">
                     <div className="relative shrink-0">
-                      <img
-                        src={author.avatar}
-                        alt={author.name}
-                        className="w-10 h-10 sm:w-11 sm:h-11 rounded-full object-cover ring-2 ring-slate-100 group-hover:ring-blue-400 transition-all shadow-xs"
-                      />
+                      <span aria-hidden="true" className="flex w-10 h-10 sm:w-11 sm:h-11 items-center justify-center rounded-full bg-blue-100 font-bold text-blue-800 ring-2 ring-slate-100 group-hover:ring-blue-400">
+                        {author.participantName.split(/\s+/).slice(-2).map((part) => part[0]).join('').toLocaleUpperCase('vi-VN')}
+                      </span>
                       {rank === 1 && (
                         <span className="absolute -top-1 -right-1 w-4 h-4 bg-amber-400 rounded-full flex items-center justify-center text-[10px] shadow-xs text-white">
                           👑
@@ -161,13 +160,8 @@ export function LeaderboardSection({
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
                         <h4 className="font-bold text-slate-900 text-sm group-hover:text-blue-600 transition-colors truncate">
-                          {author.name}
+                          {author.participantName}
                         </h4>
-                        {author.badge && (
-                          <span className="hidden md:inline-block px-2 py-0.5 rounded-md bg-amber-100 text-amber-800 text-[10px] font-semibold">
-                            {author.badge}
-                          </span>
-                        )}
                       </div>
                       <span className="text-xs text-slate-400 flex items-center gap-1 mt-0.5">
                         <User className="w-3 h-3" /> Nhiếp ảnh gia đạt giải
@@ -175,24 +169,28 @@ export function LeaderboardSection({
                     </div>
                   </div>
 
-                  {/* Số bài dự thi */}
+                  {/* Số giải thưởng */}
                   <div className="w-28 text-center font-semibold text-slate-700 text-sm">
-                    {author.submissionCount} bài
+                    {author.totalAwards} giải
                   </div>
 
                   {/* Huy chương */}
                   <div className="w-40 flex items-center justify-center gap-3 text-xs font-bold">
-                    <div className="flex items-center gap-1 text-amber-600" title={`${author.gold} Giải Vàng / Nhất`}>
+                    <div className="flex items-center gap-1 text-amber-600" title={`${author.firstAwards} Giải Nhất`}>
                       <Trophy className="w-4 h-4 fill-amber-400 text-amber-500 shrink-0" />
-                      <span>{author.gold}</span>
+                      <span>{author.firstAwards}</span>
                     </div>
-                    <div className="flex items-center gap-1 text-slate-500" title={`${author.silver} Giải Bạc / Nhì`}>
+                    <div className="flex items-center gap-1 text-slate-500" title={`${author.secondAwards} Giải Nhì`}>
                       <Trophy className="w-4 h-4 fill-slate-300 text-slate-400 shrink-0" />
-                      <span>{author.silver}</span>
+                      <span>{author.secondAwards}</span>
                     </div>
-                    <div className="flex items-center gap-1 text-amber-700/80" title={`${author.bronze} Giải Đồng / Ba`}>
+                    <div className="flex items-center gap-1 text-amber-700/80" title={`${author.thirdAwards} Giải Ba`}>
                       <Trophy className="w-4 h-4 fill-amber-600 text-amber-700 shrink-0" />
-                      <span>{author.bronze}</span>
+                      <span>{author.thirdAwards}</span>
+                    </div>
+                    <div className="flex items-center gap-1 text-violet-600" title={`${author.honorableAwards} Giải Khuyến khích`}>
+                      <Award className="w-4 h-4 shrink-0" />
+                      <span>{author.honorableAwards}</span>
                     </div>
                   </div>
 

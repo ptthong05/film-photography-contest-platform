@@ -19,6 +19,7 @@ interface HomePageProps {
   onOpenContestDetail?: (contestId: string) => void;
   onOpenPhotoDetail?: (photoId: string) => void;
   onOpenArticleDetail?: (articleId: string) => void;
+  onOpenAuthorProfile?: (authorName: string) => void;
   onViewAllArticles?: () => void;
 }
 
@@ -28,6 +29,7 @@ export default function HomePage({
   onOpenContestDetail,
   onOpenPhotoDetail,
   onOpenArticleDetail,
+  onOpenAuthorProfile,
   onViewAllArticles,
 }: HomePageProps) {
   const [activeTab, setActiveTab] = useState<string>('Trang chủ');
@@ -149,10 +151,16 @@ export default function HomePage({
           <LeaderboardSection
             onViewAll={() => onSelectPortal('LEADERBOARD')}
             onSelectAuthor={(authorName) => {
-              try {
-                localStorage.setItem('film_contest_selected_author_name', authorName);
-              } catch {}
-              onSelectPortal('AUTHOR_PROFILE');
+              if (onOpenAuthorProfile) {
+                onOpenAuthorProfile(authorName);
+              } else {
+                // Fallback khi HomePage được render độc lập (không qua root):
+                // giữ hành vi cũ để không gãy luồng điều hướng.
+                try {
+                  localStorage.setItem('film_contest_selected_author_name', authorName);
+                } catch {}
+                onSelectPortal('AUTHOR_PROFILE');
+              }
             }}
           />
         </div>
