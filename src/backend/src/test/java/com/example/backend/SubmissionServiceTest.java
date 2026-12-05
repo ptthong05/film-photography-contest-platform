@@ -3,16 +3,16 @@ package com.example.backend;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
-import com.example.backend.enums.Role;
-import com.example.backend.enums.SubmissionStatus;
 import com.example.backend.enums.AiAnalysisStatus;
 import com.example.backend.dto.*;
 import com.example.backend.entity.*;
+import com.example.backend.enums.Role;
+import com.example.backend.enums.SubmissionStatus;
+import com.example.backend.exception.Tv3Exception;
 import com.example.backend.integration.*;
 import com.example.backend.repository.*;
 import com.example.backend.service.*;
 import com.example.backend.storage.*;
-import com.example.backend.exception.Tv3Exception;
 
 import jakarta.persistence.EntityManager;
 
@@ -45,7 +45,8 @@ class SubmissionServiceTest {
     void init() {
         service = new SubmissionService(
                 repo, frames, rolls, actors, ports, validator, images, em,
-                duplicateService, aiAnalysisService);
+                duplicateService, aiAnalysisService,
+                mock(ManualVerification.class), mock(MetadataValidation.class));
         s = new Submission();
         s.setParticipantId("owner");
         s.setContestId("contest");

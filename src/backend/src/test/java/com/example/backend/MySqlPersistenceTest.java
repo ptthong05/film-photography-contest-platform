@@ -3,10 +3,10 @@ package com.example.backend;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
-import com.example.backend.enums.Role;
-import com.example.backend.enums.SubmissionStatus;
 import com.example.backend.dto.*;
 import com.example.backend.entity.*;
+import com.example.backend.enums.Role;
+import com.example.backend.enums.SubmissionStatus;
 import com.example.backend.integration.*;
 import com.example.backend.repository.*;
 import com.example.backend.service.*;
@@ -129,7 +129,10 @@ class MySqlPersistenceTest {
                         mock(TransactionalImages.class),
                         entityManager,
                         mock(PerceptualDuplicateService.class),
-                        mock(AiModuleAnalysisService.class));
+                        mock(AiModuleAnalysisService.class),
+                        org.mockito.Mockito.mock(
+                                com.example.backend.service.ManualVerification.class),
+                        mock(com.example.backend.service.MetadataValidation.class));
         var q = MetadataTest.valid();
         var edited =
                 new SubmissionRequest(
@@ -165,7 +168,9 @@ class MySqlPersistenceTest {
                                     return 200;
                                 } catch (com.example.backend.exception.Tv3Exception conflict) {
                                     return conflict.status();
-                                } catch (org.springframework.dao.ConcurrencyFailureException conflict) {
+                                } catch (
+                                        org.springframework.dao.ConcurrencyFailureException
+                                                conflict) {
                                     return 409;
                                 }
                             });
@@ -189,8 +194,11 @@ class MySqlPersistenceTest {
             assertThat(editStatus).isIn(200, 409);
             assertThat(java.util.List.of(reviewStatus, editStatus)).contains(200);
             Submission saved = submissions.findById(id).orElseThrow();
-            assertThat(saved.getStatus()).isEqualTo(reviewStatus == 200
-                    ? SubmissionStatus.VERIFIED : SubmissionStatus.PENDING);
+            assertThat(saved.getStatus())
+                    .isEqualTo(
+                            reviewStatus == 200
+                                    ? SubmissionStatus.VERIFIED
+                                    : SubmissionStatus.PENDING);
             assertThat(saved.getTitle()).isEqualTo(editStatus == 200 ? "Participant edit" : "Ảnh");
         } finally {
             pool.shutdownNow();
@@ -385,10 +393,8 @@ class MySqlPersistenceTest {
     void concurrentServiceReviewsOnlyOneSucceeds() throws Exception {
         TransactionTemplate tx = new TransactionTemplate(txManager);
         String id = tx.execute(status -> submission(frame(roll(), 1)).getId());
-        var actors =
-                org.mockito.Mockito.mock(com.example.backend.integration.CurrentActor.class);
-        var ports =
-                org.mockito.Mockito.mock(com.example.backend.service.IntegrationPorts.class);
+        var actors = org.mockito.Mockito.mock(com.example.backend.integration.CurrentActor.class);
+        var ports = org.mockito.Mockito.mock(com.example.backend.service.IntegrationPorts.class);
         var contests =
                 org.mockito.Mockito.mock(com.example.backend.integration.ContestAccess.class);
         org.mockito.Mockito.when(
@@ -414,19 +420,20 @@ class MySqlPersistenceTest {
                 new com.example.backend.service.SubmissionService(
                         submissions,
                         frames,
-                        org.mockito.Mockito.mock(
-                                com.example.backend.service.FilmRollService.class),
+                        org.mockito.Mockito.mock(com.example.backend.service.FilmRollService.class),
                         actors,
                         ports,
-                        org.mockito.Mockito.mock(
-                                com.example.backend.storage.ImageValidator.class),
+                        org.mockito.Mockito.mock(com.example.backend.storage.ImageValidator.class),
                         org.mockito.Mockito.mock(
                                 com.example.backend.storage.TransactionalImages.class),
                         entityManager,
                         org.mockito.Mockito.mock(
                                 com.example.backend.service.PerceptualDuplicateService.class),
                         org.mockito.Mockito.mock(
-                                com.example.backend.service.AiModuleAnalysisService.class));
+                                com.example.backend.service.AiModuleAnalysisService.class),
+                        org.mockito.Mockito.mock(
+                                com.example.backend.service.ManualVerification.class),
+                        mock(com.example.backend.service.MetadataValidation.class));
         var pool = Executors.newFixedThreadPool(2);
         Callable<Integer> review =
                 () -> {

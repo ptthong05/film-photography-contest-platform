@@ -65,14 +65,14 @@ class ImageStorageTest {
         var v = new ImageValidator(10000, 10000);
         var out = new ByteArrayOutputStream();
         ImageIO.write(new BufferedImage(2, 2, BufferedImage.TYPE_INT_RGB), "png", out);
-        assertThat(
-                        v.validate(
+        assertThatThrownBy(
+                        () -> v.validate(
                                 new MockMultipartFile(
                                         "file",
                                         "../../fake.exe",
                                         "application/octet-stream",
                                         out.toByteArray())))
-                .isNotEmpty();
+                .hasMessageContaining("MIME");
         assertThatThrownBy(
                         () ->
                                 v.validate(
