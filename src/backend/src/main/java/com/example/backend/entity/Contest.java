@@ -49,6 +49,30 @@ public class Contest {
     @Column(name = "registration_deadline")
     private LocalDateTime registrationDeadline;
 
+    @Column(name = "judging_end_date")
+    private LocalDateTime judgingEndDate;
+
+    @Column(name = "results_date")
+    private LocalDateTime resultsDate;
+
+    @Column(columnDefinition = "TEXT")
+    private String rules;
+
+    @Column(columnDefinition = "TEXT")
+    private String tags;
+
+    @Column(name = "criteria_json", columnDefinition = "TEXT")
+    private String criteriaJson;
+
+    @Column(name = "max_photos_per_person")
+    private Integer maxPhotosPerPerson = 3;
+
+    @Column(name = "prizes_json", columnDefinition = "TEXT")
+    private String prizesJson;
+
+    @Column(name = "judge_ids_json", columnDefinition = "TEXT")
+    private String judgeIdsJson;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     private ContestStatus status = ContestStatus.UPCOMING;
@@ -145,5 +169,69 @@ public class Contest {
 
     public void setCreatedAt(LocalDateTime createdAt) {
         this.createdAt = createdAt;
+    }
+
+    public LocalDateTime getJudgingEndDate() {
+        return judgingEndDate;
+    }
+
+    public void setJudgingEndDate(LocalDateTime judgingEndDate) {
+        this.judgingEndDate = judgingEndDate;
+    }
+
+    public LocalDateTime getResultsDate() {
+        return resultsDate;
+    }
+
+    public void setResultsDate(LocalDateTime resultsDate) {
+        this.resultsDate = resultsDate;
+    }
+
+    public String getRules() {
+        return rules;
+    }
+
+    public void setRules(String rules) {
+        this.rules = rules;
+    }
+
+    public String getTags() {
+        return tags;
+    }
+
+    public void setTags(String tags) {
+        this.tags = tags;
+    }
+
+    public String getCriteriaJson() {
+        return criteriaJson;
+    }
+
+    public void setCriteriaJson(String criteriaJson) {
+        this.criteriaJson = criteriaJson;
+    }
+
+    public Integer getMaxPhotosPerPerson() {
+        return maxPhotosPerPerson;
+    }
+
+    public void setMaxPhotosPerPerson(Integer maxPhotosPerPerson) {
+        this.maxPhotosPerPerson = maxPhotosPerPerson;
+    }
+
+    public String getPrizesJson() {
+        return prizesJson;
+    }
+
+    public void setPrizesJson(String prizesJson) {
+        this.prizesJson = prizesJson;
+    }
+
+    public String getJudgeIdsJson() {
+        return judgeIdsJson;
+    }
+
+    public void setJudgeIdsJson(String judgeIdsJson) {
+        this.judgeIdsJson = judgeIdsJson;
     }
 }

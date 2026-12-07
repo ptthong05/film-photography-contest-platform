@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.stream.Collectors;
 
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import com.example.backend.dto.ContestRequest;
 import com.example.backend.dto.ContestResponse;
@@ -16,6 +17,7 @@ import com.example.backend.repository.CategoryRepository;
 import com.example.backend.repository.ContestRepository;
 
 @Service
+@Transactional
 public class ContestService {
 
     private final ContestRepository contestRepository;
@@ -105,6 +107,15 @@ public class ContestService {
         contest.setStartDate(request.getStartDate());
         contest.setEndDate(request.getEndDate());
         contest.setRegistrationDeadline(request.getRegistrationDeadline());
+        contest.setJudgingEndDate(request.getJudgingEndDate());
+        contest.setResultsDate(request.getResultsDate());
+        contest.setRules(request.getRules());
+        contest.setTags(request.getTags());
+        contest.setCriteriaJson(request.getCriteriaJson());
+        contest.setMaxPhotosPerPerson(
+                request.getMaxPhotosPerPerson() != null ? request.getMaxPhotosPerPerson() : 3);
+        contest.setPrizesJson(request.getPrizesJson());
+        contest.setJudgeIdsJson(request.getJudgeIdsJson());
 
         if (request.getCategoryId() != null) {
             Category category = categoryRepository.findById(request.getCategoryId())
@@ -116,6 +127,9 @@ public class ContestService {
     }
 
     private ContestStatus calculateRealtimeStatus(LocalDateTime startDate, LocalDateTime endDate) {
+        if (startDate == null || endDate == null) {
+            return ContestStatus.UPCOMING;
+        }
         LocalDateTime now = LocalDateTime.now();
         if (now.isBefore(startDate)) {
             return ContestStatus.UPCOMING;
@@ -149,6 +163,14 @@ public class ContestService {
         response.setStartDate(contest.getStartDate());
         response.setEndDate(contest.getEndDate());
         response.setRegistrationDeadline(contest.getRegistrationDeadline());
+        response.setJudgingEndDate(contest.getJudgingEndDate());
+        response.setResultsDate(contest.getResultsDate());
+        response.setRules(contest.getRules());
+        response.setTags(contest.getTags());
+        response.setCriteriaJson(contest.getCriteriaJson());
+        response.setMaxPhotosPerPerson(contest.getMaxPhotosPerPerson());
+        response.setPrizesJson(contest.getPrizesJson());
+        response.setJudgeIdsJson(contest.getJudgeIdsJson());
         response.setStatus(contest.getStatus());
         response.setCreatedAt(contest.getCreatedAt());
         return response;

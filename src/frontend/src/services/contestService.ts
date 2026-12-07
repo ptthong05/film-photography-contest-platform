@@ -1,38 +1,130 @@
-import { MOCK_OVERVIEW_STATS } from "../mocks/organizerData";
-import type { Contest, ContestDraft } from "../types/contest";
-import { mockRequest } from "./mockClient";
-import {
-  getAllUnifiedContests,
-  createNewUnifiedContest,
-} from "./contestSyncService";
+import type { Contest, ContestDraft, ContestStatus, OverviewStats, Prize } from "../types/contest";
+import { request } from "./apiClient";
 
-const CONTEST_ID_ALIASES: Record<string, string> = {
-  c1: "CT-2026-001",
-  c2: "CT-2026-002",
-  c3: "CT-2026-003",
-  c4: "CT-2026-004",
-  c5: "CT-2026-005",
-};
+interface BackendContestResponse {
+  id: number;
+  title: string;
+  description?: string | null;
+  bannerUrl?: string | null;
+  organizer?: string | null;
+  categoryId?: number | null;
+  categoryName?: string | null;
+  startDate?: string | null;
+  endDate?: string | null;
+  registrationDeadline?: string | null;
+  judgingEndDate?: string | null;
+  resultsDate?: string | null;
+  rules?: string | null;
+  tags?: string | null;
+  criteriaJson?: string | null;
+  maxPhotosPerPerson?: number | null;
+  prizesJson?: string | null;
+  judgeIdsJson?: string | null;
+  status?: string | null;
+}
+
+function parseJsonArray<T>(raw?: string | null): T[] {
+  if (!raw) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as T[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function formatDateOnly(isoDate?: string | null): string {
+  if (!isoDate) return "";
+  return isoDate.includes("T") ? isoDate.split("T")[0] : isoDate;
+}
+
+function toLocalDateTime(dateStr?: string, endOfDay = false): string | null {
+  if (!dateStr) return null;
+  if (dateStr.includes("T")) return dateStr;
+  return `${dateStr}T${endOfDay ? "23:59:59" : "00:00:00"}`;
+}
+
+function normalizeStatus(rawStatus?: string | null): ContestStatus {
+  if (rawStatus === "ONGOING" || rawStatus === "UPCOMING" || rawStatus === "ENDED") {
+    return rawStatus;
+  }
+  return "UPCOMING";
+}
+
+function mapToContest(dto: BackendContestResponse): Contest {
+  const parsedTags = parseJsonArray<string>(dto.tags);
+  return {
+    id: String(dto.id),
+    name: dto.title,
+    title: dto.title,
+    startDate: formatDateOnly(dto.startDate),
+    endDate: formatDateOnly(dto.endDate),
+    participantCount: 0,
+    submissionCount: 0,
+    status: normalizeStatus(dto.status),
+    tags: parsedTags.length > 0 ? parsedTags : dto.categoryName ? [dto.categoryName] : [],
+    description: dto.description ?? undefined,
+    prizes: parseJsonArray<Prize>(dto.prizesJson),
+    judgeNames: parseJsonArray<string>(dto.judgeIdsJson),
+    organizer: dto.organizer ?? undefined,
+    image: dto.bannerUrl ?? undefined,
+  };
+}
 
 export const contestService = {
-  getContests: () => mockRequest(getAllUnifiedContests()),
-  getOverviewStats: () => {
-    const all = getAllUnifiedContests();
-    return mockRequest({
-      ongoingContests: all.filter((c) => c.status === "ONGOING").length,
-      participants: 1386 + all.length * 45,
-      submissions: 1845 + all.length * 80,
-      judges: 28,
+  getContests: async (): Promise<Contest[]> => {
+    const list = await request<BackendContestResponse[]>("/contests");
+    return list.map(mapToContest);
+  },
+
+  getOverviewStats: async (): Promise<OverviewStats> => {
+    const list = await request<BackendContestResponse[]>("/contests");
+    return {
+      ongoingContests: list.filter((c) => c.status === "ONGOING").length,
+      participants: 0,
+      submissions: 0,
+      judges: 0,
+    };
+  },
+
+  getContestById: async (id: string): Promise<Contest | null> => {
+    const numericId = Number(id);
+    if (!Number.isNaN(numericId)) {
+      const dto = await request<BackendContestResponse>(`/contests/${numericId}`);
+      return mapToContest(dto);
+    }
+    const list = await request<BackendContestResponse[]>("/contests");
+    const found = list.find((c) => c.title.toLowerCase() === id.toLowerCase());
+    return found ? mapToContest(found) : null;
+  },
+
+  createContest: async (draft: ContestDraft, judgeIds: string[]): Promise<Contest> => {
+    const created = await request<BackendContestResponse>("/contests", {
+      method: "POST",
+      body: JSON.stringify({
+        title: draft.name,
+        description: draft.description,
+        bannerUrl: draft.image,
+        organizer: draft.organizer || "FilmContest Studio",
+        startDate: toLocalDateTime(draft.startDate, false),
+        endDate: toLocalDateTime(draft.endDate, true),
+        registrationDeadline: toLocalDateTime(draft.endDate, true),
+        judgingEndDate: toLocalDateTime(draft.judgingEndDate, true),
+        resultsDate: toLocalDateTime(draft.resultsDate, true),
+        rules: draft.rules || "",
+        tags: JSON.stringify(draft.tags ?? [draft.category]),
+        criteriaJson: JSON.stringify(draft.criteria ?? []),
+        maxPhotosPerPerson: draft.maxPhotosPerPerson || 3,
+        prizesJson: JSON.stringify(draft.prizes ?? []),
+        judgeIdsJson: JSON.stringify(judgeIds ?? []),
+      }),
     });
+    return mapToContest(created);
   },
-  getContestById: (id: string) => {
-    const resolvedId = CONTEST_ID_ALIASES[id] ?? id;
-    const all = getAllUnifiedContests();
-    const found = all.find((c) => c.id === resolvedId || c.id === id || c.name.toLowerCase() === id.toLowerCase()) ?? null;
-    return mockRequest(found);
-  },
-  createContest: (draft: ContestDraft, judgeIds: string[]) => {
-    const contest = createNewUnifiedContest(draft, judgeIds);
-    return mockRequest(contest);
+
+  deleteContest: async (id: string): Promise<void> => {
+    await request<void>(`/contests/${id}`, {
+      method: "DELETE",
+    });
   },
 };
