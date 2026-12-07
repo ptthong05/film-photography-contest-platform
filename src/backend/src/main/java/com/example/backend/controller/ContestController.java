@@ -20,6 +20,8 @@ import com.example.backend.enums.ContestStatus;
 import com.example.backend.service.ContestService;
 
 import jakarta.validation.Valid;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import com.example.backend.security.AuthenticatedUser;
 
 @RestController
 @RequestMapping("/api/contests")
@@ -45,20 +47,20 @@ public class ContestController {
     }
 
     @PostMapping
-    public ResponseEntity<ContestResponse> createContest(@Valid @RequestBody ContestRequest request) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(contestService.createContest(request));
+    public ResponseEntity<ContestResponse> createContest(@Valid @RequestBody ContestRequest request, @AuthenticationPrincipal AuthenticatedUser actor) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(contestService.createContest(request, actor));
     }
 
     @PutMapping("/{id}")
     public ResponseEntity<ContestResponse> updateContest(@PathVariable Long id,
 
-        @Valid @RequestBody ContestRequest request) {
-        return ResponseEntity.ok(contestService.updateContest(id, request));
+        @Valid @RequestBody ContestRequest request, @AuthenticationPrincipal AuthenticatedUser actor) {
+        return ResponseEntity.ok(contestService.updateContest(id, request, actor));
     }
 
     @DeleteMapping("/{id}")
-    public ResponseEntity<Void> deleteContest(@PathVariable Long id) {
-        contestService.deleteContest(id);
+    public ResponseEntity<Void> deleteContest(@PathVariable Long id, @AuthenticationPrincipal AuthenticatedUser actor) {
+        contestService.deleteContest(id, actor);
         return ResponseEntity.noContent().build();
     }
 }

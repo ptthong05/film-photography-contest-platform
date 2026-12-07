@@ -5,6 +5,7 @@ import { Sidebar } from './components/Sidebar';
 import { DashboardTab } from './components/DashboardTab';
 import { ContestsTab } from './components/ContestsTab';
 import { ProfileTab } from './components/ProfileTab';
+import { PortfolioTab } from './components/PortfolioTab';
 import { FilmRollTab } from './components/FilmRollTab';
 import { SubmitEntryForm } from './components/SubmitEntryForm';
 import { MyEntriesList } from './components/MyEntriesList';
@@ -39,6 +40,7 @@ const PARTICIPANT_PAGE_INFO: Record<string, { title: string; subtitle: string }>
     title: 'Quản lý cuộn phim',
     subtitle: 'Quản lý Film Roll & Frame cho tác phẩm dự thi',
   },
+  portfolio: { title: 'Portfolio', subtitle: 'Quản lý bộ sưu tập ảnh phim' },
   'my-entries': {
     title: 'Bài dự thi của tôi',
     subtitle: 'Theo dõi tình trạng phê duyệt và điểm số của các tác phẩm',
@@ -59,7 +61,7 @@ export default function ParticipantPage({ onGoHome }: ParticipantPageProps) {
   const [activeTab, setActiveTabState] = useState<string>(() => {
     if (typeof window !== 'undefined') {
       const saved = localStorage.getItem(PARTICIPANT_TAB_KEY);
-      const valid = ['dashboard', 'contests', 'my-registrations', 'profile', 'film-roll', 'submit', 'my-entries', 'results'];
+      const valid = ['dashboard', 'contests', 'my-registrations', 'profile', 'film-roll', 'portfolio', 'submit', 'my-entries', 'results'];
       if (saved && valid.includes(saved)) return saved;
     }
     return 'dashboard';
@@ -82,52 +84,20 @@ export default function ParticipantPage({ onGoHome }: ParticipantPageProps) {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const mobileCloseButtonRef = useRef<HTMLButtonElement>(null);
 
-  const [registeredContestIds, setRegisteredContestIds] = useState<string[]>(() => {
-    try {
-      const saved = localStorage.getItem('participant_registered_contests');
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) return parsed;
-      }
-      return [];
-    } catch {
-      return [];
-    }
-  });
+  const [registeredContestIds, setRegisteredContestIds] = useState<string[]>([]);
+  const [registrationError, setRegistrationError] = useState('');
+  const registrationPending = useRef(new Set<string>());
 
-  // === [TV2 - BẮT ĐẦU PHẦN THÊM MỚI] Tải danh sách cuộc thi đã đăng ký từ máy chủ ===
   useEffect(() => {
-    const authUser = authService.getCurrentUser() as { id?: number | string } | null;
-    if (!authUser?.id) return;
-
-    registrationService
-      .getRegistrationsByUser(String(authUser.id))
-      .then((items) => {
-        if (!Array.isArray(items)) return;
-        const activeIds = items
-          .filter((item) => item.status !== 'REJECTED')
-          .map((item) => String(item.contestId));
-        setRegisteredContestIds(activeIds);
-        localStorage.setItem('participant_registered_contests', JSON.stringify(activeIds));
-        localStorage.setItem('participant_registrations', JSON.stringify(activeIds));
+    const user = authService.getCurrentUser();
+    if (!user?.id) return;
+    let active = true;
+    registrationService.getRegistrationsByUser(user.id)
+      .then(items => {
+        if (active) setRegisteredContestIds(items.filter(item => item.status !== 'REJECTED').map(item => String(item.contestId)));
       })
-      .catch(() => {
-        // Giữ nguyên danh sách cục bộ nếu máy chủ chưa phản hồi
-      });
-  }, []);
-  // === [TV2 - KẾT THÚC PHẦN THÊM MỚI] ===
-
-  useEffect(() => {
-    const handleRegistrationChange = () => {
-      try {
-        const saved = localStorage.getItem('participant_registered_contests');
-        setRegisteredContestIds(saved ? JSON.parse(saved) : []);
-      } catch (e) {
-        console.error(e);
-      }
-    };
-    window.addEventListener('contestRegistrationChanged', handleRegistrationChange);
-    return () => window.removeEventListener('contestRegistrationChanged', handleRegistrationChange);
+      .catch(err => { if (active) setRegistrationError(err.message); });
+    return () => { active = false; };
   }, []);
 
   useEffect(() => {
@@ -165,35 +135,29 @@ export default function ParticipantPage({ onGoHome }: ParticipantPageProps) {
     return () => document.removeEventListener('keydown', closeOnEscape);
   }, [isMobileMenuOpen]);
 
-  const handleToggleRegister = (contestId: string) => {
-    const isAlreadyRegistered = registeredContestIds.includes(contestId);
-    let updated: string[] = [];
-    if (isAlreadyRegistered) {
-      updated = registeredContestIds.filter((id) => id !== contestId);
-    } else {
-      updated = [...registeredContestIds, contestId];
+  const handleToggleRegister = async (contestId: string) => {
+    const user = authService.getCurrentUser();
+    const id = Number(contestId);
+    if (!user?.id || !Number.isSafeInteger(id) || id < 1) {
+      setRegistrationError('Hãy chọn cuộc thi đang có trên máy chủ.');
+      return;
     }
-    setRegisteredContestIds(updated);
-    localStorage.setItem('participant_registered_contests', JSON.stringify(updated));
-    localStorage.setItem('participant_registrations', JSON.stringify(updated));
-    window.dispatchEvent(new Event('contestRegistrationChanged'));
-
-    // === [TV2 - BẮT ĐẦU PHẦN THÊM MỚI] Gửi yêu cầu đăng ký cuộc thi thật lên máy chủ ===
-    if (!isAlreadyRegistered) {
-      const authUser = authService.getCurrentUser() as { id?: number | string } | null;
-      const numericContestId = Number(contestId);
-      if (authUser?.id && !Number.isNaN(numericContestId)) {
-        void registrationService
-          .registerForContest({
-            contestId: numericContestId,
-            userId: String(authUser.id),
-          })
-          .catch(() => {
-            // Giữ trạng thái cục bộ nếu người dùng chưa đăng nhập hoặc máy chủ tạm gián đoạn
-          });
-      }
+    if (registeredContestIds.includes(contestId)) {
+      setRegistrationError('Đăng ký đã lưu. Hiện chưa có chức năng hủy đăng ký.');
+      return;
     }
-    // === [TV2 - KẾT THÚC PHẦN THÊM MỚI] ===
+    if (registrationPending.current.has(contestId)) return;
+    registrationPending.current.add(contestId);
+    setRegistrationError('');
+    try {
+      await registrationService.registerForContest({contestId:id,userId:user.id});
+      setRegisteredContestIds(ids=>Array.from(new Set([...ids,contestId])));
+      window.dispatchEvent(new Event('contestRegistrationChanged'));
+    } catch (err) {
+      setRegistrationError(err instanceof Error ? err.message : 'Đăng ký chưa được lưu.');
+    } finally {
+      registrationPending.current.delete(contestId);
+    }
   };
 
   const handleNavigateTab = (tab: string) => {
@@ -285,7 +249,9 @@ export default function ParticipantPage({ onGoHome }: ParticipantPageProps) {
 
           {activeTab === 'profile' && <ProfileTab />}
 
+          {registrationError && (activeTab === 'contests' || activeTab === 'my-registrations') && <p role="alert" className="rounded bg-red-50 p-3 text-red-700">{registrationError}</p>}
           {activeTab === 'film-roll' && <FilmRollTab />}
+          {activeTab === 'portfolio' && <PortfolioTab />}
 
           {activeTab === 'submit' && (
             <SubmitEntryForm

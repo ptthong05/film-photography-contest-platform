@@ -1,3 +1,4 @@
+import { ContestRegistrationPanel } from './ContestRegistrationPanel';
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
@@ -152,7 +153,8 @@ export function ContestDetailPage({ contestId, onBack }: ContestDetailPageProps)
   const fetcher = useCallback(async () => getOrganizerContestCopy(contestId) ?? await contestService.getContestById(contestId), [contestId]);
   const { data: baseContest, isLoading, error } = useFetch(fetcher);
   const judges = useFetch(organizerUserService.getJudges);
-  const submissions = useFetch(submissionService.getSubmissions);
+  const loadSubmissions = useCallback(() => submissionService.getManagedSubmissions(contestId), [contestId]);
+  const submissions = useFetch(loadSubmissions);
   const contest = baseContest ? withContestSettings(baseContest) : null;
   const [activeTab, setActiveTab] = useState<DetailTab>("overview");
   const [draft, setDraft] = useState<ContestManagementSettings | null>(null);
@@ -162,9 +164,7 @@ export function ContestDetailPage({ contestId, onBack }: ContestDetailPageProps)
   const [showAllJudges, setShowAllJudges] = useState(false);
 
   const isEnded = contest?.status === "ENDED";
-  const contestSubmissions = (submissions.data ?? []).filter((submission) =>
-    submission.contestName === contest?.name || submission.contestName === baseContest?.name
-  );
+  const contestSubmissions = submissions.data ?? [];
 
   const showToast = (message: string, type: 'success' | 'error' | 'info' = 'success') => {
     setToast({ id: Date.now(), message, type });
@@ -350,10 +350,16 @@ export function ContestDetailPage({ contestId, onBack }: ContestDetailPageProps)
     updateDraft({ prizes: draft.prizes.map((prize, prizeIndex) => prizeIndex === index ? { ...prize, [key]: value } : prize) });
   };
 
-  const reviewSubmission = (submission: Submission, reviewStatus: "APPROVED" | "REJECTED") => {
-    if (!draft) return;
-    updateDraft({ submissionReviews: { ...(draft.submissionReviews ?? {}), [submission.id]: reviewStatus } });
-    showToast(`${reviewStatus === "APPROVED" ? "Đã duyệt" : "Đã từ chối"} bài thi ${submission.code}`, "info");
+  const reviewSubmission = async (submission: Submission, status: "APPROVED" | "REJECTED") => {
+    const reason = status === "REJECTED" ? window.prompt("Lý do từ chối bài dự thi")?.trim() : undefined;
+    if (status === "REJECTED" && !reason) return;
+    try {
+      await submissionService.reviewManagedSubmission(submission.id,status === "APPROVED" ? "VERIFIED" : "REJECTED",reason);
+      await submissions.refetch();
+      showToast("Đã lưu quyết định duyệt bài");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Không lưu được quyết định", "error");
+    }
   };
 
   // Mock timeline milestones based on contest dates (matching Admin)
@@ -495,6 +501,7 @@ export function ContestDetailPage({ contestId, onBack }: ContestDetailPageProps)
   return (
     <section className="relative space-y-6" aria-label="Chi tiết cuộc thi">
       <Toast toast={toast} onClose={() => setToast(null)} />
+      {activeTab === "overview" && contest && <ContestRegistrationPanel contestId={contestId} />}
 
       {/* Top Breadcrumb & Actions Bar */}
       <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between">
@@ -1318,7 +1325,7 @@ export function ContestDetailPage({ contestId, onBack }: ContestDetailPageProps)
 
                   <div className="space-y-3">
                     {contestSubmissions.map((submission) => {
-                      const review = draft.submissionReviews?.[submission.id];
+                      const review = submission.reviewStatus;
                       const statusLabel = review === "APPROVED" ? "Đã duyệt" : review === "REJECTED" ? "Đã từ chối" : submission.status === "VALID" ? "Hợp lệ" : "Chờ duyệt";
                       const statusTone = review === "REJECTED" ? "bg-rose-50 text-rose-700" : review === "APPROVED" || submission.status === "VALID" ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700";
 

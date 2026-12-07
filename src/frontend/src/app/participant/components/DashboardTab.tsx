@@ -1,3 +1,4 @@
+import { tv3 } from '../../../services/tv3Service';
 import React, { useState, useEffect } from 'react';
 import {
   Trophy,
@@ -22,9 +23,6 @@ import { ParticipantContestDetailPage } from './ParticipantContestDetailPage';
 
 export type ContestItem = ParticipantContest;
 
-interface StoredDashboardEntryItem {
-  status?: string;
-}
 
 export interface DashboardTabProps {
   registeredCount?: number;
@@ -73,20 +71,10 @@ export function DashboardTab({ registeredCount = 0, registeredIds = [], onNaviga
           }
         }
 
-        const savedCount = localStorage.getItem('participant_total_entries_count');
-        if (savedCount) {
-          setTotalEntriesCount(parseInt(savedCount, 10));
-        }
-
-        const savedEntries = localStorage.getItem('participant_entries');
-        if (savedEntries) {
-          const parsedEntries: StoredDashboardEntryItem[] = JSON.parse(savedEntries);
-          if (Array.isArray(parsedEntries)) {
-            setTotalEntriesCount(parsedEntries.length);
-            const pendingCount = parsedEntries.filter((item: StoredDashboardEntryItem) => item.status === 'Đang chờ duyệt').length;
-            setPendingEntriesCount(pendingCount);
-          }
-        }
+        void tv3.mine().then(items=>{
+          setTotalEntriesCount(items.length);
+          setPendingEntriesCount(items.filter(item=>item.status==='PENDING').length);
+        }).catch(()=>{setTotalEntriesCount(0);setPendingEntriesCount(0);});
 
         // Tự động đồng bộ số lượng và danh sách cuộc thi thống nhất
         setContests(getUnifiedParticipantContests());
@@ -98,11 +86,13 @@ export function DashboardTab({ registeredCount = 0, registeredIds = [], onNaviga
     updateDashboardData();
     window.addEventListener('userNameChanged', updateDashboardData);
     window.addEventListener('storage', updateDashboardData);
+    window.addEventListener('filmcontest:submissions-updated', updateDashboardData);
     window.addEventListener('filmcontest:contests-updated', updateDashboardData);
 
     return () => {
       window.removeEventListener('userNameChanged', updateDashboardData);
       window.removeEventListener('storage', updateDashboardData);
+      window.removeEventListener('filmcontest:submissions-updated', updateDashboardData);
       window.removeEventListener('filmcontest:contests-updated', updateDashboardData);
     };
   }, []);

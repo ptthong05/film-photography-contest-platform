@@ -1,3 +1,6 @@
+import { SubmissionEvidence } from '../../../components/SubmissionEvidence';
+import { Tv3Image } from '../../../components/Tv3Image';
+import { tv3 } from '../../../services/tv3Service';
 import { useCallback } from "react";
 import { StateMessage } from "../../../components/StateMessage";
 import { StatusBadge } from "../../../components/StatusBadge";
@@ -35,6 +38,9 @@ export function SubmissionDetailPage({ submissionId, onBack }: SubmissionDetailP
   const fetcher = useCallback(() => submissionService.getManagedSubmissionById(submissionId), [submissionId]);
   const { data: submission, isLoading, error } = useFetch(fetcher);
 
+  const loadAssets = useCallback(() => tv3.entry(submissionId), [submissionId]);
+  const assets = useFetch(loadAssets);
+
   return (
     <section className="space-y-5">
       <PageHeader
@@ -50,8 +56,8 @@ export function SubmissionDetailPage({ submissionId, onBack }: SubmissionDetailP
           <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
             {submission.imageUrl ? (
               <div className="relative aspect-video max-h-96 w-full overflow-hidden bg-slate-900">
-                <img
-                  src={submission.imageUrl}
+                <Tv3Image
+                  path={submission.imageUrl}
                   alt={submission.title}
                   className="h-full w-full object-contain"
                 />
@@ -77,6 +83,11 @@ export function SubmissionDetailPage({ submissionId, onBack }: SubmissionDetailP
             </div>
           </div>
 
+          {assets.data && <>
+            <SubmissionEvidence key={submission.id} id={submission.id} manager pending={assets.data.status === 'PENDING'} />
+            {[...assets.data.negativeUrls, ...(assets.data.contactSheetUrl ? [assets.data.contactSheetUrl] : [])].map(path =>
+              <Tv3Image key={path} path={path} alt="Ảnh bằng chứng của bài" className="max-h-64 object-contain" />)}
+          </>}
           <VerifySubmissionCard
             submissionId={submission.id}
             submissionTitle={submission.title}
