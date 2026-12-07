@@ -485,6 +485,7 @@ export default function RootPage() {
           onOpenContestDetail={handleOpenContestDetail}
           onOpenPhotoDetail={handleOpenPhotoDetail}
           onOpenArticleDetail={handleOpenArticleDetail}
+          onOpenAuthorProfile={handleOpenAuthorProfile}
           onViewAllArticles={handleViewAllArticles}
         />
       </>
@@ -698,6 +699,7 @@ export default function RootPage() {
             onOpenContestDetail={handleOpenContestDetail}
             onOpenPhotoDetail={handleOpenPhotoDetail}
             onOpenArticleDetail={handleOpenArticleDetail}
+            onOpenAuthorProfile={handleOpenAuthorProfile}
             onViewAllArticles={handleViewAllArticles}
           />
         )}

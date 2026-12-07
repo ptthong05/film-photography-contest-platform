@@ -67,7 +67,7 @@ public class ContestRegistrationService {
                 .collect(Collectors.toList());
     }
 
-    public List<RegistrationResponse> getRegistrationsByUser(Long userId) {
+    public List<RegistrationResponse> getRegistrationsByUser(String userId) {
         return registrationRepository.findByUserId(userId)
                 .stream()
                 .map(this::toResponse)

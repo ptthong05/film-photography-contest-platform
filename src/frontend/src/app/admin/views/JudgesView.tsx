@@ -13,12 +13,13 @@ import {
 } from 'lucide-react';
 import type { AdminView } from '../components/AdminSidebar';
 import { AdminJudgeDetailPage } from './AdminJudgeDetailPage';
+import { API_BASE_URL } from '../../../services/apiConfig';
 
 /**
  * Admin > Giám khảo.
  * Màn hình GIÁM SÁT tài khoản giám khảo theo SRS: quản lý quyền/tài khoản
  * thuộc Admin, việc phân công chấm và vận hành vòng chấm thuộc Organizer.
- * Chỉ dùng dữ liệu MẪU, chưa có API / kết nối MongoDB.
+ * Chỉ dùng dữ liệu MẪU, chưa có API / kết nối MySQL.
  */
 export type JudgeStatus = 'ACTIVE' | 'SUSPENDED' | 'DISABLED';
 export type JudgeFilter = 'ALL' | JudgeStatus;
@@ -188,7 +189,7 @@ export function JudgesView({ onNavigate }: JudgesViewProps) {
     let isMounted = true;
     const fetchJudges = async () => {
       try {
-        const res = await fetch('http://localhost:8081/api/users');
+        const res = await fetch(`${API_BASE_URL}/users`);
         if (res.ok) {
           interface ApiUserItem {
             id: string;

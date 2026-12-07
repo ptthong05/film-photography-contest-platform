@@ -8,7 +8,7 @@ import {
   Trash2,
   UserRound,
 } from 'lucide-react';
-import { ROLE_INFO, STATUS_INFO, type AdminUser, type UserStatus } from '../types/adminUser';
+import { ROLE_INFO, STATUS_INFO, type AdminUser } from '../types/adminUser';
 
 interface UserManagementTableProps {
   users: AdminUser[]; // Các dòng của trang hiện tại (đã lọc, sắp xếp, phân trang)
@@ -24,12 +24,13 @@ interface UserManagementTableProps {
   onToggleMenu: (id: string) => void;
   onViewDetail: (user: AdminUser) => void;
   onEdit: (user: AdminUser) => void;
-  onChangeStatus: (id: string, status: UserStatus) => void;
+  onChangeStatus: (id: string, status: 'ACTIVE' | 'LOCKED') => void;
   onDelete: (user: AdminUser) => void;
   onPageChange: (page: number) => void;
 }
 
-function formatDate(date: string): string {
+function formatDate(date?: string): string {
+  if (!date || date === '—') return '—';
   const [year, month, day] = date.split('-');
   return `${day}/${month}/${year}`;
 }
@@ -104,7 +105,7 @@ export function UserManagementTable({
                       {ROLE_INFO[user.role].label}
                     </span>
                   </td>
-                  <td className="px-3 py-3 text-center">{user.contestCount}</td>
+                  <td className="px-3 py-3 text-center">{user.contestCount ?? '—'}</td>
                   <td className="px-3 py-3">
                     <span className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold ${STATUS_INFO[user.status].classes}`}>
                       <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-current" />
@@ -126,13 +127,13 @@ export function UserManagementTable({
                         <button type="button" onClick={() => onEdit(user)} className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-xs hover:bg-slate-100">
                           <Pencil size={15} /> Chỉnh sửa
                         </button>
-                        <button type="button" onClick={() => onChangeStatus(user.id, user.status === 'ACTIVE' ? 'SUSPENDED' : 'ACTIVE')}
+                        <button type="button" onClick={() => onChangeStatus(user.id, user.status === 'ACTIVE' ? 'LOCKED' : 'ACTIVE')}
                           className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-xs hover:bg-slate-100">
-                          <LockKeyhole size={15} /> {user.status === 'ACTIVE' ? 'Tạm khóa' : 'Kích hoạt'}
+                          <LockKeyhole size={15} /> {user.status === 'ACTIVE' ? 'Khóa tài khoản' : 'Kích hoạt'}
                         </button>
                         <button type="button" onClick={() => onDelete(user)}
                           className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-xs text-red-600 hover:bg-red-50">
-                          <Trash2 size={15} /> Xóa (mẫu)
+                          <Trash2 size={15} /> Xóa tài khoản
                         </button>
                       </div>
                     )}
@@ -150,7 +151,7 @@ export function UserManagementTable({
 
         <div className="flex flex-col gap-3 border-t border-slate-200 px-4 py-4 text-xs text-slate-500 sm:flex-row sm:items-center sm:justify-between">
           <span>
-            Hiển thị {totalCount === 0 ? 0 : (currentPage - 1) * pageSize + 1}–{Math.min(currentPage * pageSize, totalCount)} / {totalCount} người dùng (mẫu)
+            Hiển thị {totalCount === 0 ? 0 : (currentPage - 1) * pageSize + 1}–{Math.min(currentPage * pageSize, totalCount)} / {totalCount} người dùng
           </span>
           <nav aria-label="Phân trang người dùng" className="flex flex-wrap items-center gap-1">
             <button type="button" disabled={currentPage === 1} onClick={() => onPageChange(currentPage - 1)}

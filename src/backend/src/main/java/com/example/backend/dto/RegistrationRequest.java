@@ -8,7 +8,7 @@ public class RegistrationRequest {
     private Long contestId;
 
     @NotNull(message = "Mã người dùng không được để trống")
-    private Long userId;
+    private String userId;
 
     private String note;
 
@@ -23,11 +23,11 @@ public class RegistrationRequest {
         this.contestId = contestId;
     }
 
-    public Long getUserId() {
+    public String getUserId() {
         return userId;
     }
 
-    public void setUserId(Long userId) {
+    public void setUserId(String userId) {
         this.userId = userId;
     }
 

@@ -1,0 +1,24 @@
+{
+  "dataset": "wasitaigeneratedcom/frontier-image-video-bench-2026-10",
+  "split": "public; image originals only",
+  "seed": 202610,
+  "per_class": 50,
+  "threshold": 0.5,
+  "model": "buildborderless/CommunityForensics-DeepfakeDet-ViT",
+  "model_revision": "1cb42f5",
+  "onnx_variant": "model_int8.onnx",
+  "elapsed_seconds": 57.954,
+  "confusion_matrix": {
+    "true_ai": 17,
+    "false_ai": 3,
+    "true_real": 47,
+    "missed_ai": 33
+  },
+  "accuracy": 0.64,
+  "precision_ai": 0.85,
+  "recall_ai": 0.34,
+  "specificity_real": 0.94,
+  "f1_ai": 0.4857142857142858,
+  "roc_auc": 0.8268,
+  "caveat": "Small public benchmark pilot; not validated on film-contest submissions and not a production accuracy claim."
+}

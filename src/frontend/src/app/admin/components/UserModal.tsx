@@ -114,7 +114,7 @@ export function UserModal({
               {isEditing ? 'Chỉnh sửa người dùng' : 'Thêm người dùng'}
             </h2>
             <p id={dialogNoteId} className="mt-1 text-xs text-amber-700">
-              Dữ liệu mô phỏng — chưa lưu vào máy chủ Java/MongoDB.
+              Dữ liệu mô phỏng — chưa lưu vào máy chủ Java/MySQL.
             </p>
           </div>
           <button

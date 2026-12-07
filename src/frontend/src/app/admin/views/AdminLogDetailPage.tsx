@@ -1,4 +1,4 @@
-import { ArrowLeft, CheckCircle2, Clock, Eye, Globe, ShieldAlert, ShieldCheck, UserRound, XCircle } from 'lucide-react';
+import { ArrowLeft, UserRound } from 'lucide-react';
 import { CATEGORY_LABELS, ROLE_LABELS, formatLogDate, type AdminActivityLog } from '../components/ActivityLogs';
 
 interface AdminLogDetailPageProps {
@@ -7,18 +7,15 @@ interface AdminLogDetailPageProps {
 }
 
 export function AdminLogDetailPage({ log, onBack }: AdminLogDetailPageProps) {
-  const isSuccess = log.result === 'SUCCESS';
-
   const fields: Array<[string, string]> = [
     ['Mã định danh Log', log.id],
     ['Thời gian ghi nhận', formatLogDate(log.occurredAt)],
-    ['Người thực hiện (Actor)', log.actorName],
-    ['Vai trò người dùng', ROLE_LABELS[log.actorRole]],
+    ['Mã người thực hiện', log.actorId],
+    ['Vai trò người dùng', ROLE_LABELS[log.actorRole] ?? log.actorRole],
     ['Hành động', log.action],
     ['Phân loại nghiệp vụ', CATEGORY_LABELS[log.category]],
-    ['Địa chỉ IP nguồn', log.ipAddress],
     ['Mã đối tượng tác động (Target ID)', log.targetId],
-    ['Kết quả thực thi', isSuccess ? 'Thành công (SUCCESS)' : 'Thất bại (FAILURE)'],
+    ['Mô tả', log.description],
   ];
 
   return (
@@ -36,7 +33,7 @@ export function AdminLogDetailPage({ log, onBack }: AdminLogDetailPageProps) {
           </button>
           <div>
             <div className="flex items-center gap-2">
-              <span className="text-xs font-bold uppercase tracking-wider text-blue-700">Audit Logs</span>
+              <span className="text-xs font-bold uppercase tracking-wider text-blue-700">Nhật ký hệ thống</span>
               <span className="text-xs text-slate-400">•</span>
               <span className="text-xs text-slate-500">Mã sự kiện: {log.id}</span>
             </div>
@@ -45,11 +42,8 @@ export function AdminLogDetailPage({ log, onBack }: AdminLogDetailPageProps) {
         </div>
 
         <div className="flex items-center gap-3">
-          <span className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold ${
-            isSuccess ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'
-          }`}>
-            {isSuccess ? <CheckCircle2 size={15} /> : <XCircle size={15} />}
-            {isSuccess ? 'Thực thi thành công' : 'Thất bại / Bị chặn'}
+          <span className="inline-flex items-center rounded-full bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-700">
+            Bản ghi chỉ đọc
           </span>
           <button
             type="button"
@@ -72,16 +66,12 @@ export function AdminLogDetailPage({ log, onBack }: AdminLogDetailPageProps) {
                 <UserRound size={24} />
               </div>
               <div className="min-w-0">
-                <p className="font-bold text-slate-900">{log.actorName}</p>
-                <p className="text-xs font-semibold text-blue-700">{ROLE_LABELS[log.actorRole]}</p>
+                <p className="break-all font-mono text-sm font-bold text-slate-900">{log.actorId}</p>
+                <p className="text-xs font-semibold text-blue-700">{ROLE_LABELS[log.actorRole] ?? log.actorRole}</p>
               </div>
             </div>
 
             <div className="mt-4 space-y-2.5 text-xs text-slate-600">
-              <div className="flex justify-between py-1.5 border-b border-slate-100">
-                <span className="text-slate-500">Địa chỉ IP:</span>
-                <span className="font-mono font-bold text-slate-800">{log.ipAddress}</span>
-              </div>
               <div className="flex justify-between py-1.5 border-b border-slate-100">
                 <span className="text-slate-500">Mốc thời gian:</span>
                 <span className="font-semibold text-slate-800">{formatLogDate(log.occurredAt)}</span>
@@ -100,7 +90,7 @@ export function AdminLogDetailPage({ log, onBack }: AdminLogDetailPageProps) {
           <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
             <h3 className="mb-2 text-sm font-bold text-[#0B356B]">Tính toàn vẹn kiểm toán (Audit Trail)</h3>
             <p className="text-xs text-slate-500 leading-relaxed">
-              Nhật ký hệ thống được ghi nhận tự động theo chuẩn bảo mật ISO/IEC 27001. Dữ liệu chỉ đọc (read-only), không thể bị xóa hay sửa đổi bởi người dùng kể cả quyền quản trị viên cao nhất.
+              Đây là dữ liệu nhật ký do backend lưu trữ. Giao diện này chỉ đọc và không cung cấp thao tác sửa hoặc xóa.
             </p>
           </div>
         </div>

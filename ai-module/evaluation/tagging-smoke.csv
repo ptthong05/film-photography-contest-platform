@@ -1,0 +1,13 @@
+case,reference_label,top1_suggestion,top3_suggestions,top1_match,top3_match,status
+mountain_range,Thiên nhiên,Thiên nhiên,Thiên nhiên,True,True,ok
+coast,Thiên nhiên,Thiên nhiên,Thiên nhiên,True,True,ok
+forest,Thiên nhiên,Thiên nhiên,Thiên nhiên,True,True,ok
+city_skyline,Kiến trúc,Kiến trúc,Kiến trúc | Cảnh đêm,True,True,ok
+city_street,Đường phố,Kiến trúc,Kiến trúc | Cảnh đêm,False,False,ok
+skyscrapers,Kiến trúc,,,False,False,unavailable: HTTPError
+man_portrait,Chân dung,Chân dung,Chân dung,True,True,ok
+woman_portrait,Chân dung,Chân dung,Chân dung,True,True,ok
+portrait,Chân dung,Chân dung,Chân dung,True,True,ok
+camera_still_life,Tĩnh vật,Tĩnh vật,Tĩnh vật,True,True,ok
+night_sky,Cảnh đêm,Cảnh đêm,Cảnh đêm,True,True,ok
+mountain_lake,Thiên nhiên,Thiên nhiên,Thiên nhiên | Đời sống,True,True,ok

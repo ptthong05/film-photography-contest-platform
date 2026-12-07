@@ -43,7 +43,7 @@ public class ContestRegistrationController {
     }
 
     @GetMapping("/user/{userId}")
-    public ResponseEntity<List<RegistrationResponse>> getRegistrationsByUser(@PathVariable Long userId) {
+    public ResponseEntity<List<RegistrationResponse>> getRegistrationsByUser(@PathVariable String userId) {
         return ResponseEntity.ok(registrationService.getRegistrationsByUser(userId));
     }
 

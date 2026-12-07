@@ -10,6 +10,11 @@ import org.springframework.data.repository.query.Param;
 import java.util.*;
 
 public interface SubmissionRepository extends JpaRepository<Submission, String> {
+    long countByStatus(com.example.backend.enums.SubmissionStatus status);
+    long countByContestIdIn(java.util.Collection<String> contestIds);
+    long countByContestIdInAndStatus(
+            java.util.Collection<String> contestIds,
+            com.example.backend.enums.SubmissionStatus status);
     List<Submission> findByParticipantId(String participantId);
 
     List<Submission> findByContestIdIn(java.util.Collection<String> contestIds);
