@@ -120,16 +120,11 @@ export const submissionService = {
 
   /**
    * Chi tiết 1 bài phía quản lý từ backend thật (GET /api/submissions/{id}).
-   * Nếu backend không có bài này (bài chỉ tồn tại ở dữ liệu local phía frontend)
-   * thì fallback về dữ liệu local như trước để trang chi tiết vẫn mở được.
+   * Hiển thị lỗi máy chủ trực tiếp để phân biệt bài không tồn tại và bài không có quyền xem.
    */
-  getManagedSubmissionById: async (id: string): Promise<Submission | null> => {
-    try {
-      const response = await request<BackendSubmissionResponse>(`/submissions/${id}`);
-      return mapBackendSubmission(response);
-    } catch {
-      return findLocalSubmission(id);
-    }
+  getManagedSubmissionById: async (id: string): Promise<Submission> => {
+    const response = await request<BackendSubmissionResponse>(`/submissions/${id}`);
+    return mapBackendSubmission(response);
   },
 
   /**

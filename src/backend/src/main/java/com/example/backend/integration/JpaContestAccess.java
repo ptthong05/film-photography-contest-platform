@@ -63,9 +63,6 @@ public class JpaContestAccess implements ContestAccess {
             throw new Tv3Exception(409, "Cuộc thi chưa mở nộp bài");
         if (contest.getEndDate() != null && localNow.isAfter(contest.getEndDate()))
             throw new Tv3Exception(409, "Quá hạn nộp bài cho cuộc thi này");
-        if (contest.getRegistrationDeadline() != null
-                && localNow.isAfter(contest.getRegistrationDeadline()))
-            throw new Tv3Exception(409, "Đã quá hạn chót đăng ký tham gia cuộc thi này");
         if (contest.getCategory() != null
                 && (category == null
                         || !category.trim().equalsIgnoreCase(contest.getCategory().getName())))

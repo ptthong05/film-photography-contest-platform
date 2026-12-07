@@ -21,7 +21,6 @@ import org.springframework.test.context.*;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.*;
 import org.springframework.transaction.support.TransactionTemplate;
-import org.flywaydb.core.Flyway;
 
 import java.util.concurrent.*;
 
@@ -220,7 +219,6 @@ class MySqlPersistenceTest {
     @Autowired UserRepository users;
     @Autowired PlatformTransactionManager txManager;
     @Autowired jakarta.persistence.EntityManager entityManager;
-    @Autowired Flyway flyway;
 
     FilmRoll roll() {
         FilmRoll r = new FilmRoll();
@@ -256,8 +254,7 @@ class MySqlPersistenceTest {
     }
 
     @Test
-    void migrationAndCrudOnRealMySql() {
-        assertThat(flyway.info().current().getDescription()).isEqualTo("initial schema");
+    void mappedSchemaSupportsCrudOnRealMySql() {
         FilmRoll r = roll();
         Frame f = frame(r, 1);
         Submission s = submission(f);

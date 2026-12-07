@@ -19,6 +19,7 @@ import { EventsPage } from './home/components/pages/EventsPage';
 import AdminPage from './admin/page';
 import OrganizerPage from './organizer/page';
 import JudgePage from './judge/page';
+import { PublicPortfolio } from './participant/components/PortfolioTab';
 import ParticipantPage from './participant/page';
 import { ErrorBoundary } from '../components/ErrorBoundary';
 import { Toast } from '../components/Toast';
@@ -221,6 +222,11 @@ function verifyPortalAccess(portal: Portal): { allowed: boolean; redirectTo: Por
 }
 
 export default function RootPage() {
+  const portfolioId = new URLSearchParams(window.location.search).get('portfolio');
+  return portfolioId ? <PublicPortfolio id={portfolioId} /> : <ProjectPortal />;
+}
+
+function ProjectPortal() {
   const initialRoute = parseRoute();
   const savedPortal = (() => {
     try {
