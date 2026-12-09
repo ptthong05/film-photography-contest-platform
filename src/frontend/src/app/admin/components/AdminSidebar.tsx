@@ -7,6 +7,7 @@ import {
   Database,
   FileImage,
   LayoutDashboard,
+  ListChecks,
   Settings,
   Trophy,
   UserCircle,
@@ -26,6 +27,7 @@ export type AdminView =
   | 'ai-settings'
   | 'settings'
   | 'logs'
+  | 'criteria-templates'
   | 'profile';
 
 interface AdminSidebarProps {
@@ -50,6 +52,7 @@ const ADMIN_MENU_ITEMS: AdminMenuItem[] = [
   { id: 'ai-settings', label: 'Cấu hình AI', icon: BrainCircuit },
   { id: 'settings', label: 'Cài đặt hệ thống', icon: Settings },
   { id: 'logs', label: 'Nhật ký log', icon: ClipboardList },
+  { id: 'criteria-templates', label: 'Bộ tiêu chí chấm', icon: ListChecks },
   { id: 'profile', label: 'Hồ sơ cá nhân', icon: UserCircle },
 ];
 

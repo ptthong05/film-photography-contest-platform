@@ -18,7 +18,7 @@ const NOTIF_TITLES: Record<AdminNotificationType, string> = {
   CRITERIA_UPDATE: 'Cập nhật tiêu chí chấm',
 };
 
-// Tiêu đề và mô tả của 9 màn hình Admin.
+// Tiêu đề và mô tả của các màn hình Admin.
 const ADMIN_PAGE_INFO: Record<AdminView, { title: string; description: string }> = {
   dashboard: {
     title: '1. Tổng quan',
@@ -52,8 +52,12 @@ const ADMIN_PAGE_INFO: Record<AdminView, { title: string; description: string }>
     title: '8. Nhật ký log',
     description: 'Theo dõi các hoạt động trong hệ thống',
   },
+  'criteria-templates': {
+    title: '9. Bộ tiêu chí chấm mẫu',
+    description: 'Quản lý bộ tiêu chí chấm mẫu để ban tổ chức áp vào cuộc thi',
+  },
   profile: {
-    title: '9. Hồ sơ cá nhân',
+    title: '10. Hồ sơ cá nhân',
     description: 'Quản lý thông tin tài khoản của bạn',
   },
 };

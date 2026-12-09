@@ -9,15 +9,15 @@ import {
   ChevronRight,
   ClipboardList,
   Clock3,
-  Layers,
   Sparkles,
+  Tags,
   Trophy,
   Users,
   X,
 } from "lucide-react";
 import type { Contest } from "../../../types/contest";
 import type { JudgingCriterion } from "../../../types/judge";
-import type { CriterionDraft } from "../../../types/judgingAdmin";
+import type { CategoryCount, CriterionDraft } from "../../../types/judgingAdmin";
 import type { Judge } from "../../../types/organizerUser";
 import type { Submission } from "../../../types/submission";
 import { OrganizerAvatar } from "./OrganizerAvatar";
@@ -25,7 +25,20 @@ import { PageHeader } from "./PageHeader";
 import { JudgingCriteriaEditor } from "./JudgingCriteriaEditor";
 import { formatDate } from "../../../utils/formatDate";
 
-export type DistributionMethod = "ALL_JUDGE_ALL" | "EQUAL" | "SPECIALTY";
+export type DistributionMethod = "ALL_JUDGE_ALL" | "EQUAL" | "BY_CATEGORY";
+
+/** Một lần gọi API phân công: giám khảo, các bài được giao và hạng mục (nếu phân công theo hạng mục) */
+export interface AssignmentPlanItem {
+  judgeId: string;
+  submissionIds: string[];
+  category?: string;
+}
+
+const UNCATEGORIZED = "";
+
+function categoryOf(submission: Submission): string {
+  return submission.category?.trim() ?? UNCATEGORIZED;
+}
 
 interface AssignmentCreatePageProps {
   mode: "AUTO" | "MANUAL";
@@ -37,14 +50,21 @@ interface AssignmentCreatePageProps {
   onToggleJudge: (id: string) => void;
   onSelectAllJudges: () => void;
   onClearJudges: () => void;
+  /** Bài phân công được ở vòng hiện tại (từ vòng hai: chỉ bài đã được chuyển vào vòng) */
   eligibleSubmissions: Submission[];
+  /** Hạng mục của các bài hợp lệ ở vòng hiện tại */
+  categories: CategoryCount[];
+  /** "" = mọi hạng mục */
+  category: string;
+  onSelectCategory: (name: string) => void;
   /** Vòng chấm hiện tại của cuộc thi (null = chưa có vòng, hệ thống tạo khi xác nhận phân công) */
   roundName: string | null;
   roundEndDate: string | null;
+  isLaterRound: boolean;
   criteria: JudgingCriterion[];
   onSaveCriteria: (items: CriterionDraft[]) => Promise<void>;
   isSubmitting: boolean;
-  onConfirm: (deadline?: string) => void;
+  onConfirm: (deadline: string | undefined, plan: AssignmentPlanItem[]) => void;
   onBack: () => void;
 }
 
@@ -59,8 +79,12 @@ export function AssignmentCreatePage({
   onSelectAllJudges,
   onClearJudges,
   eligibleSubmissions,
+  categories,
+  category,
+  onSelectCategory,
   roundName,
   roundEndDate,
+  isLaterRound,
   criteria,
   onSaveCriteria,
   isSubmitting,
@@ -101,49 +125,71 @@ export function AssignmentCreatePage({
     [activeJudges, judgeIds]
   );
 
+  // Chọn một hạng mục thì "chia theo hạng mục" không còn ý nghĩa
+  useEffect(() => {
+    if (category && distributionMode === "BY_CATEGORY") setDistributionMode("ALL_JUDGE_ALL");
+  }, [category, distributionMode]);
+
+  const scopedSubmissions = useMemo(
+    () => (category ? eligibleSubmissions.filter((submission) => categoryOf(submission) === category) : eligibleSubmissions),
+    [eligibleSubmissions, category]
+  );
+
   const contestDeadline = selectedContest ? roundEndDate : null;
 
-  // Phân bổ danh sách bài cho từng giám khảo
-  const previewAssignments = useMemo(() => {
-    if (!selectedJudges.length || !eligibleSubmissions.length) return [];
+  /** Các lần gọi API phân công đúng theo cách chia đang xem trước */
+  const plan = useMemo<AssignmentPlanItem[]>(() => {
+    if (!selectedJudges.length || !scopedSubmissions.length) return [];
+    const chosenCategory = category || undefined;
 
     if (distributionMode === "ALL_JUDGE_ALL") {
-      // Tất cả giám khảo cùng chấm toàn bộ các bài dự thi
+      // Tất cả giám khảo cùng chấm toàn bộ bài trong phạm vi
       return selectedJudges.map((judge) => ({
-        judge,
-        count: eligibleSubmissions.length,
-        submissions: eligibleSubmissions,
+        judgeId: judge.id,
+        submissionIds: scopedSubmissions.map((submission) => submission.id),
+        category: chosenCategory,
       }));
     }
 
-    if (distributionMode === "SPECIALTY") {
-      // Phân theo chuyên môn sơ bộ
-      return selectedJudges.map((judge, idx) => {
-        const share = Math.ceil(eligibleSubmissions.length / selectedJudges.length);
-        const start = idx * share;
-        const subs = eligibleSubmissions.slice(start, start + share);
-        return {
-          judge,
-          count: subs.length,
-          submissions: subs,
-        };
-      });
+    if (distributionMode === "EQUAL") {
+      // Chia đều lần lượt
+      return selectedJudges
+        .map((judge, idx) => ({
+          judgeId: judge.id,
+          submissionIds: scopedSubmissions.filter((_, i) => i % selectedJudges.length === idx).map((submission) => submission.id),
+          category: chosenCategory,
+        }))
+        .filter((item) => item.submissionIds.length > 0);
     }
 
-    // Chia đều
-    return selectedJudges.map((judge, idx) => {
-      const assigned = eligibleSubmissions.filter((_, i) => i % selectedJudges.length === idx);
-      return {
-        judge,
-        count: assigned.length,
-        submissions: assigned,
-      };
+    // Theo hạng mục: mỗi hạng mục giao trọn cho một giám khảo, luân phiên
+    const groups = new Map<string, string[]>();
+    scopedSubmissions.forEach((submission) => {
+      const key = categoryOf(submission);
+      groups.set(key, [...(groups.get(key) ?? []), submission.id]);
     });
-  }, [selectedJudges, eligibleSubmissions, distributionMode]);
+    return [...groups.entries()].map(([name, ids], idx) => ({
+      judgeId: selectedJudges[idx % selectedJudges.length].id,
+      submissionIds: ids,
+      category: name || undefined,
+    }));
+  }, [selectedJudges, scopedSubmissions, distributionMode, category]);
 
-  const canSubmit = Boolean(
-    selectedContest && selectedJudges.length > 0 && eligibleSubmissions.length > 0 && criteria.length > 0 && !isSubmitting,
+  const previewAssignments = useMemo(
+    () =>
+      selectedJudges.map((judge) => {
+        const items = plan.filter((item) => item.judgeId === judge.id);
+        return {
+          judge,
+          count: new Set(items.flatMap((item) => item.submissionIds)).size,
+          categories: items.map((item) => item.category).filter((name): name is string => Boolean(name)),
+        };
+      }),
+    [selectedJudges, plan]
   );
+
+  // Cuộc thi chưa có tiêu chí thì backend tự áp bộ tiêu chí mặc định ảnh phim
+  const canSubmit = Boolean(selectedContest && plan.length > 0 && !isSubmitting);
 
   return (
     <div className="space-y-6 pb-12">
@@ -164,7 +210,7 @@ export function AssignmentCreatePage({
             </button>
             <button
               type="button"
-              onClick={() => onConfirm(deadline)}
+              onClick={() => onConfirm(deadline || undefined, plan)}
               disabled={!canSubmit}
               className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition"
             >
@@ -180,7 +226,7 @@ export function AssignmentCreatePage({
         <div className="leading-relaxed">
           <p className="font-semibold text-blue-900">Quy trình phân công trực tiếp & Thông báo tức thời</p>
           <p className="mt-0.5 text-blue-700 text-xs sm:text-sm">
-            Khi hoàn tất phân công, toàn bộ bài thi hợp lệ của cuộc thi sẽ được đưa vào hàng đợi chấm của các giám khảo đã chọn. Chuông thông báo của giám khảo và ban tổ chức sẽ hiện số đỏ thông báo ngay lập tức.
+            Khi hoàn tất phân công, các bài hợp lệ trong phạm vi đã chọn (cả cuộc thi hoặc một hạng mục) được đưa vào hàng đợi chấm của giám khảo theo cách chia ở Bước 4. Bài đã giao cho giám khảo trước đó không bị giao trùng. Chuông thông báo của giám khảo hiện ngay lập tức.
           </p>
         </div>
       </div>
@@ -222,11 +268,39 @@ export function AssignmentCreatePage({
               </div>
 
               {selectedContest && (
+                <div>
+                  <span className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-slate-700"><Tags size={14} className="text-blue-600" />Phạm vi bài chấm theo hạng mục</span>
+                  <div className="flex flex-wrap gap-2">
+                    {[{ name: "", submissionCount: eligibleSubmissions.length }, ...categories].map((item) => (
+                      <button
+                        key={item.name || "ALL"}
+                        type="button"
+                        onClick={() => onSelectCategory(item.name)}
+                        aria-pressed={category === item.name}
+                        className={`rounded-full border px-3 py-1.5 text-xs font-semibold transition ${
+                          category === item.name
+                            ? "border-blue-600 bg-blue-600 text-white shadow-xs"
+                            : "border-slate-200 bg-white text-slate-700 hover:border-blue-300 hover:text-blue-700"
+                        }`}
+                      >
+                        {item.name || "Tất cả hạng mục"} ({item.submissionCount})
+                      </button>
+                    ))}
+                  </div>
+                  {isLaterRound && (
+                    <p className="mt-1.5 text-[11px] text-slate-500">
+                      Từ vòng 2 chỉ phân công được các bài đã được chuyển vào {roundName ?? "vòng hiện tại"} (xem mục Chuyển vòng).
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {selectedContest && (
                 <div className="grid gap-3 sm:grid-cols-3 rounded-xl bg-slate-50 p-4 border border-slate-100">
                   <div>
-                    <span className="text-[11px] font-medium text-slate-500 block">Số bài thi hợp lệ</span>
+                    <span className="text-[11px] font-medium text-slate-500 block">Bài hợp lệ {roundName ? `ở ${roundName}` : ""}</span>
                     <span className="text-base font-bold text-blue-700">
-                      {eligibleSubmissions.length} tác phẩm
+                      {scopedSubmissions.length} tác phẩm
                     </span>
                   </div>
                   <div>
@@ -464,20 +538,22 @@ export function AssignmentCreatePage({
 
               <button
                 type="button"
-                onClick={() => setDistributionMode("SPECIALTY")}
-                className={`flex flex-col text-left rounded-xl border p-4 transition ${
-                  distributionMode === "SPECIALTY"
+                disabled={Boolean(category) || categories.length === 0}
+                title={category ? "Đang chọn một hạng mục, bỏ chọn để chia theo hạng mục" : categories.length === 0 ? "Bài dự thi chưa có hạng mục" : undefined}
+                onClick={() => setDistributionMode("BY_CATEGORY")}
+                className={`flex flex-col text-left rounded-xl border p-4 transition disabled:cursor-not-allowed disabled:opacity-50 ${
+                  distributionMode === "BY_CATEGORY"
                     ? "border-blue-600 bg-blue-50/60 ring-2 ring-blue-500/20"
                     : "border-slate-200 hover:border-slate-300"
                 }`}
               >
                 <div className="flex items-center justify-between w-full">
-                  <span className="text-xs font-bold text-slate-500 uppercase tracking-wide">Chuyên môn</span>
-                  {distributionMode === "SPECIALTY" && <CheckCircle2 size={16} className="text-blue-600" />}
+                  <span className="text-xs font-bold text-slate-500 uppercase tracking-wide">Hạng mục</span>
+                  {distributionMode === "BY_CATEGORY" && <CheckCircle2 size={16} className="text-blue-600" />}
                 </div>
-                <span className="mt-1 font-semibold text-sm text-slate-800">Theo chuyên môn</span>
+                <span className="mt-1 font-semibold text-sm text-slate-800">Chia theo hạng mục</span>
                 <span className="mt-1 text-xs text-slate-500">
-                  Phân công theo thể loại phim, phong cách và chuyên môn của giám khảo.
+                  Mỗi hạng mục giao trọn cho một giám khảo, lần lượt theo danh sách giám khảo đã chọn.
                 </span>
               </button>
             </div>
@@ -506,8 +582,12 @@ export function AssignmentCreatePage({
                 </span>
               </div>
               <div className="flex items-center justify-between text-xs py-1.5 border-b border-slate-100">
+                <span className="text-slate-500">Hạng mục:</span>
+                <span className="font-semibold text-slate-800">{category || "Tất cả"}</span>
+              </div>
+              <div className="flex items-center justify-between text-xs py-1.5 border-b border-slate-100">
                 <span className="text-slate-500">Tổng số bài thi:</span>
-                <span className="font-bold text-blue-700">{eligibleSubmissions.length} tác phẩm</span>
+                <span className="font-bold text-blue-700">{scopedSubmissions.length} tác phẩm</span>
               </div>
               <div className="flex items-center justify-between text-xs py-1.5 border-b border-slate-100">
                 <span className="text-slate-500">Giám khảo tham gia:</span>
@@ -520,7 +600,7 @@ export function AssignmentCreatePage({
                     ? "Tất cả cùng chấm"
                     : distributionMode === "EQUAL"
                     ? "Chia đều"
-                    : "Theo chuyên môn"}
+                    : "Theo hạng mục"}
                 </span>
               </div>
             </div>
@@ -533,7 +613,7 @@ export function AssignmentCreatePage({
 
               {previewAssignments.length > 0 ? (
                 <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
-                  {previewAssignments.map(({ judge, count }) => (
+                  {previewAssignments.map(({ judge, count, categories: judgeCategories }) => (
                     <div
                       key={judge.id}
                       className="flex items-center justify-between rounded-xl bg-slate-50 p-2.5 text-xs border border-slate-100"
@@ -542,7 +622,7 @@ export function AssignmentCreatePage({
                         <OrganizerAvatar name={judge.fullName} />
                         <div className="truncate">
                           <p className="font-semibold text-slate-800 truncate">{judge.fullName}</p>
-                          <p className="text-[11px] text-slate-500 truncate">{judge.specialty}</p>
+                          <p className="text-[11px] text-slate-500 truncate">{judgeCategories.length ? judgeCategories.join(", ") : judge.specialty}</p>
                         </div>
                       </div>
                       <span className="shrink-0 rounded-full bg-blue-100 px-2.5 py-1 font-bold text-blue-800">
@@ -557,7 +637,7 @@ export function AssignmentCreatePage({
                     ? "Vui lòng chọn cuộc thi ở Bước 1"
                     : !selectedJudges.length
                     ? "Vui lòng chọn ít nhất 1 giám khảo ở Bước 2"
-                    : "Cuộc thi chưa có bài dự thi nào."}
+                    : "Không có bài hợp lệ trong phạm vi đã chọn."}
                 </div>
               )}
             </div>
@@ -566,7 +646,7 @@ export function AssignmentCreatePage({
             {!canSubmit && (
               <div className="mt-4 flex items-center gap-2 rounded-xl bg-amber-50 p-3 text-xs text-amber-800 border border-amber-200">
                 <AlertTriangle size={15} className="shrink-0 text-amber-600" />
-                <span>Hãy chọn cuộc thi và ít nhất 1 giám khảo để hoàn tất phân công.</span>
+                <span>Hãy chọn cuộc thi, phạm vi có bài hợp lệ và ít nhất 1 giám khảo để hoàn tất phân công.</span>
               </div>
             )}
 
@@ -574,7 +654,7 @@ export function AssignmentCreatePage({
             <div className="mt-5 space-y-2">
               <button
                 type="button"
-                onClick={() => onConfirm(deadline)}
+                onClick={() => onConfirm(deadline || undefined, plan)}
                 disabled={!canSubmit}
                 className="w-full flex items-center justify-center gap-2 rounded-xl bg-blue-600 py-3 text-sm font-semibold text-white shadow-md hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition"
               >

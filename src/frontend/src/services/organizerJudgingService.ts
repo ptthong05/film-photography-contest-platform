@@ -1,12 +1,20 @@
 import type { Contest, ContestStatus } from '../types/contest';
 import type { JudgingCriterion } from '../types/judge';
 import type {
+  AdvancementOverview,
+  AdvancementRecord,
+  AdvancementRequest,
   AssignmentSetup,
   ContestScoring,
+  CriteriaTemplate,
   CriterionDraft,
+  EvaluationAuditEntry,
   JudgeAssignmentRecord,
   PrizeRank,
+  PrizeStructure,
+  PublishReadiness,
   PublishedResult,
+  ResultPublication,
   SubmissionSummary,
 } from '../types/judgingAdmin';
 import type { Judge } from '../types/organizerUser';
@@ -110,6 +118,16 @@ function contestPath(contestId: string, suffix: string): string {
   return `/contests/${encodeURIComponent(contestId)}${suffix}`;
 }
 
+/** Bỏ các tham số rỗng rồi ghép thành query string (có dấu ? ở đầu khi có tham số) */
+function query(params: Record<string, string | undefined>): string {
+  const search = new URLSearchParams();
+  Object.entries(params).forEach(([key, value]) => {
+    if (value) search.set(key, value);
+  });
+  const text = search.toString();
+  return text ? `?${text}` : '';
+}
+
 export const organizerJudgingService = {
   getContests: async (): Promise<Contest[]> => (await request<ApiContest[]>('/contests')).map(toContest),
 
@@ -121,8 +139,12 @@ export const organizerJudgingService = {
   getSetup: (contestId: string): Promise<AssignmentSetup> =>
     request<AssignmentSetup>(`/assignments/setup?contestId=${encodeURIComponent(contestId)}`),
 
-  /** deadline (yyyy-MM-dd): tạo vòng chấm nếu cuộc thi chưa có, hoặc dời ngày kết thúc của vòng */
-  assign: (body: { contestId: string; judgeId: string; submissionIds: string[]; deadline?: string }) =>
+  /**
+   * deadline (yyyy-MM-dd): tạo vòng chấm nếu cuộc thi chưa có, hoặc dời ngày kết thúc của vòng.
+   * category: phân công theo hạng mục; các bài trong submissionIds phải thuộc hạng mục đó.
+   * roundId bỏ trống = vòng hiện tại (thứ tự lớn nhất).
+   */
+  assign: (body: { contestId: string; judgeId: string; submissionIds: string[]; category?: string; roundId?: string; deadline?: string }) =>
     request<JudgeAssignmentRecord>('/assignments', { method: 'POST', body: JSON.stringify(body) }),
 
   reassign: (assignmentId: string, judgeId: string) =>
@@ -143,15 +165,58 @@ export const organizerJudgingService = {
       body: JSON.stringify({ criteria }),
     }),
 
-  getScoring: (contestId: string) => request<ContestScoring>(contestPath(contestId, '/scoring')),
+  /** Không lọc: bảng xếp hạng chung của cuộc thi; lọc theo vòng / hạng mục: viewRank xếp riêng trong phạm vi lọc */
+  getScoring: (contestId: string, filter: { roundId?: string; category?: string } = {}) =>
+    request<ContestScoring>(contestPath(contestId, `/scoring${query(filter)}`)),
 
+  getReadiness: (contestId: string) => request<PublishReadiness>(contestPath(contestId, '/results/readiness')),
+
+  getPrizeStructure: (contestId: string) => request<PrizeStructure>(contestPath(contestId, '/prize-structure')),
+
+  savePrizeStructure: (contestId: string, structure: Omit<PrizeStructure, 'configured'>) =>
+    request<PrizeStructure>(contestPath(contestId, '/prize-structure'), {
+      method: 'PUT',
+      body: JSON.stringify(structure),
+    }),
+
+  /** awards là các giải ban tổ chức chọn; số bài mỗi hạng không vượt cơ cấu giải */
   publish: (contestId: string, awards: { submissionId: string; prizeRank: PrizeRank }[]) =>
     request<ContestScoring>(contestPath(contestId, '/results'), {
       method: 'POST',
       body: JSON.stringify({ awards }),
     }),
 
-  unpublish: (contestId: string) => request<void>(contestPath(contestId, '/results'), { method: 'DELETE' }),
+  /** Thu hồi kèm lý do; điểm và lịch sử công bố vẫn được giữ */
+  revokeResults: (contestId: string, reason: string) =>
+    request<ContestScoring>(contestPath(contestId, '/results/status'), {
+      method: 'PATCH',
+      body: JSON.stringify({ status: 'REVOKED', reason }),
+    }),
+
+  getHistory: (contestId: string) => request<ResultPublication[]>(contestPath(contestId, '/results/history')),
 
   getResults: (contestId: string) => request<PublishedResult[]>(contestPath(contestId, '/results')),
+
+  getAdvancement: (contestId: string, roundId: string) =>
+    request<AdvancementOverview>(contestPath(contestId, `/rounds/${encodeURIComponent(roundId)}/advancement`)),
+
+  /** Ghi quyết định qua vòng / dừng ở vòng cho các bài đủ điều kiện; quyết định cũ được giữ trong lịch sử */
+  decideAdvancement: (contestId: string, roundId: string, body: AdvancementRequest) =>
+    request<AdvancementRecord[]>(contestPath(contestId, `/rounds/${encodeURIComponent(roundId)}/advancement`), {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  getAdvancementHistory: (contestId: string) => request<AdvancementRecord[]>(contestPath(contestId, '/advancements')),
+
+  getCriteriaTemplates: () => request<CriteriaTemplate[]>('/criteria-templates'),
+
+  /** Thay toàn bộ tiêu chí của cuộc thi bằng bộ mẫu (bị chặn khi đã có phiếu chấm) */
+  applyCriteriaTemplate: (contestId: string, templateId: string) =>
+    request<JudgingCriterion[]>(contestPath(contestId, `/criteria/from-template/${encodeURIComponent(templateId)}`), {
+      method: 'POST',
+    }),
+
+  getEvaluationAudits: (contestId: string, submissionId?: string) =>
+    request<EvaluationAuditEntry[]>(contestPath(contestId, `/evaluation-audits${query({ submissionId })}`)),
 };

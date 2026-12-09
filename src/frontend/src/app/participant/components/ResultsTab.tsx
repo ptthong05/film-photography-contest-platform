@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Trophy, CheckCircle2, FileText, ArrowRight, Sparkles, Bell, ArrowLeft, Star, Award } from 'lucide-react';
+import { OfficialResultsSection } from './OfficialResultsSection';
 
 export interface ResultItem {
   id: string;
@@ -363,6 +364,8 @@ export function ResultsTab() {
         <h1 className="text-lg sm:text-xl font-bold text-[#0B356B] tracking-tight">Kết Quả Cuộc Thi & Digital Archive</h1>
         <p className="text-xs text-slate-500 leading-relaxed">Xem kết quả chính thức, bảng điểm chi tiết và nhận xét từ Hội đồng Giám khảo quốc tế.</p>
       </div>
+
+      <OfficialResultsSection />
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
         {resultsList.map((res) => (

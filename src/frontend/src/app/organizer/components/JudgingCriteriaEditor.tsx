@@ -1,19 +1,10 @@
 import { useEffect, useState } from "react";
 import { ListChecks, Pencil, Plus, Trash2 } from "lucide-react";
+import { useFetch } from "../../../hooks/useFetch";
+import { organizerJudgingService } from "../../../services/organizerJudgingService";
 import type { JudgingCriterion } from "../../../types/judge";
 import type { CriterionDraft } from "../../../types/judgingAdmin";
 
-/** Bộ tiêu chí theo yêu cầu đề tài (chấm ảnh phim), tổng trọng số 100% */
-const TEMPLATE: CriterionDraft[] = [
-  { name: "Sáng tạo nghệ thuật", description: "Ý tưởng, góc nhìn mới lạ", maxScore: 10, weight: 15 },
-  { name: "Bố cục", description: "Cân bằng khung hình, đường dẫn", maxScore: 10, weight: 15 },
-  { name: "Kể chuyện", description: "Thông điệp và cảm xúc của bức ảnh", maxScore: 10, weight: 15 },
-  { name: "Kỹ thuật thực hiện", description: "Lấy nét, phơi sáng, xử lý ánh sáng", maxScore: 10, weight: 15 },
-  { name: "Độ hạt phim (grain)", description: "Đặc trưng hạt phim phù hợp chủ đề", maxScore: 10, weight: 10 },
-  { name: "Dải tông màu", description: "Chi tiết vùng sáng, vùng tối", maxScore: 10, weight: 10 },
-  { name: "Tái tạo màu sắc", description: "Màu trung thực với loại phim", maxScore: 10, weight: 10 },
-  { name: "Chất lượng bản quét", description: "Độ phân giải, bụi, xước khi scan", maxScore: 10, weight: 10 },
-];
 
 interface JudgingCriteriaEditorProps {
   criteria: JudgingCriterion[];
@@ -30,6 +21,9 @@ function toDrafts(criteria: JudgingCriterion[]): CriterionDraft[] {
 }
 
 export function JudgingCriteriaEditor({ criteria, onSave }: JudgingCriteriaEditorProps) {
+  // Bộ tiêu chí mẫu do Admin quản lý; lỗi tải thì vẫn tự nhập được
+  const templatesQuery = useFetch(organizerJudgingService.getCriteriaTemplates);
+  const templates = templatesQuery.data ?? [];
   const [isEditing, setIsEditing] = useState(false);
   const [drafts, setDrafts] = useState<CriterionDraft[]>(() => toDrafts(criteria));
   const [error, setError] = useState<string | null>(null);
@@ -45,9 +39,45 @@ export function JudgingCriteriaEditor({ criteria, onSave }: JudgingCriteriaEdito
   const update = (index: number, changes: Partial<CriterionDraft>) =>
     setDrafts((items) => items.map((item, i) => (i === index ? { ...item, ...changes } : item)));
 
+  /** Nạp bộ mẫu vào bản nháp để ban tổ chức xem / chỉnh rồi mới lưu */
+  const loadTemplate = (templateId: string) => {
+    const template = templates.find((item) => item.id === templateId);
+    if (!template) return;
+    setDrafts(template.criteria.map((item) => ({ ...item, description: item.description ?? "" })));
+    setIsEditing(true);
+    setError(null);
+  };
+
+  const templatePicker = templates.length > 0 && (
+    <label className="flex flex-wrap items-center gap-2 text-xs font-semibold text-slate-600">
+      <ListChecks size={14} className="text-blue-600" />
+      Nạp từ bộ tiêu chí mẫu:
+      <select value="" onChange={(event) => loadTemplate(event.target.value)} className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 outline-none focus:border-blue-500">
+        <option value="">-- Chọn bộ mẫu --</option>
+        {templates.map((item) => (
+          <option key={item.id} value={item.id}>{item.name}{item.defaultTemplate ? " (mặc định)" : ""} · {item.criteria.length} tiêu chí</option>
+        ))}
+      </select>
+    </label>
+  );
+
+  /** Kiểm tra giống backend: tên không trống / không trùng, điểm tối đa 1–100, trọng số trong (0, 100], tổng 100% */
   const save = async () => {
     if (drafts.some((item) => !item.name.trim())) {
       setError("Tên tiêu chí không được để trống");
+      return;
+    }
+    if (drafts.some((item) => !(item.maxScore >= 1 && item.maxScore <= 100))) {
+      setError("Điểm tối đa của mỗi tiêu chí phải từ 1 đến 100");
+      return;
+    }
+    if (drafts.some((item) => !(item.weight > 0 && item.weight <= 100))) {
+      setError("Trọng số mỗi tiêu chí phải lớn hơn 0 và không quá 100");
+      return;
+    }
+    const names = drafts.map((item) => item.name.trim().toLocaleLowerCase("vi-VN"));
+    if (new Set(names).size !== names.length) {
+      setError("Tên các tiêu chí không được trùng nhau");
       return;
     }
     if (Math.abs(totalWeight - 100) > 0.01) {
@@ -78,18 +108,14 @@ export function JudgingCriteriaEditor({ criteria, onSave }: JudgingCriteriaEdito
           </div>
         ) : (
           <p className="rounded-xl bg-amber-50 p-3 text-xs text-amber-800">
-            Cuộc thi chưa có tiêu chí chấm. Giám khảo chỉ chấm được khi đã có tiêu chí.
+            Cuộc thi chưa có tiêu chí chấm. Nếu không chọn, hệ thống tự áp bộ tiêu chí mặc định ảnh phim khi phân công.
           </p>
         )}
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-3">
           <button type="button" onClick={() => setIsEditing(true)} className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 px-3 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-50">
             <Pencil size={14} /> {criteria.length ? "Sửa tiêu chí" : "Tự nhập tiêu chí"}
           </button>
-          {!criteria.length && (
-            <button type="button" onClick={() => { setDrafts(TEMPLATE); setIsEditing(true); }} className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-700">
-              <ListChecks size={14} /> Dùng bộ tiêu chí ảnh phim mẫu
-            </button>
-          )}
+          {templatePicker}
         </div>
       </div>
     );
@@ -97,6 +123,7 @@ export function JudgingCriteriaEditor({ criteria, onSave }: JudgingCriteriaEdito
 
   return (
     <div className="space-y-3">
+      {templatePicker}
       <div className="space-y-2">
         {drafts.map((item, index) => (
           <div key={index} className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_90px_90px_auto]">

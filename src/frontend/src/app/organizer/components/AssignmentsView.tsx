@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { AlertTriangle, Bell, Check, ChevronLeft, ChevronRight, ClipboardList, Clock3, Eye, Filter, Plus, Search, UserRoundCheck, X } from "lucide-react";
+import { AlertTriangle, Bell, Check, ChevronLeft, ChevronRight, ClipboardList, Clock3, Eye, Filter, GitBranch, Plus, Search, UserRoundCheck, X } from "lucide-react";
 import { Modal } from "../../../components/Modal";
 import { StateMessage } from "../../../components/StateMessage";
 import { Toast, type ToastNotice } from "../../../components/Toast";
@@ -14,7 +14,8 @@ import { formatDate } from "../../../utils/formatDate";
 import { OrganizerAvatar } from "./OrganizerAvatar";
 import { OrganizerPageHeader } from "./OrganizerPageHeader";
 import { PageHeader } from "./PageHeader";
-import { AssignmentCreatePage } from "./AssignmentCreatePage";
+import { AssignmentCreatePage, type AssignmentPlanItem } from "./AssignmentCreatePage";
+import { RoundAdvancementPage } from "./RoundAdvancementPage";
 
 type AssignmentStatus = "NOT_STARTED" | "IN_PROGRESS" | "COMPLETED" | "OVERDUE";
 type AssignmentFilter = "ALL" | AssignmentStatus;
@@ -105,8 +106,10 @@ export function AssignmentsView(_props: OrganizerViewProps) {
   const [pageSize, setPageSize] = useState(PAGE_SIZE);
   const [dialog, setDialog] = useState<"AUTO" | "MANUAL" | null>(null);
   const [dialogContestId, setDialogContestId] = useState("");
+  const [dialogCategory, setDialogCategory] = useState("");
   const [judgeIds, setJudgeIds] = useState<string[]>([]);
   const [detailId, setDetailId] = useState<string | null>(null);
+  const [isAdvancementOpen, setIsAdvancementOpen] = useState(false);
   const [reassignRow, setReassignRow] = useState<AssignmentRow | null>(null);
   const [newJudgeId, setNewJudgeId] = useState("");
   const [revokeRow, setRevokeRow] = useState<AssignmentRow | null>(null);
@@ -160,13 +163,18 @@ export function AssignmentsView(_props: OrganizerViewProps) {
   const selectedContest = contestById(dialogContestId);
   const selectedSetup = selectedContest ? setups[selectedContest.id] : undefined;
   const selectedRound = currentRoundOf(selectedSetup);
-  const eligibleSubmissions = submissionsOf(selectedContest);
+  // Từ vòng hai chỉ bài đã được chuyển vào vòng hiện tại mới phân công được
+  const currentRoundIds = new Set(selectedSetup?.currentRoundSubmissionIds ?? []);
+  const eligibleSubmissions = submissionsOf(selectedContest).filter((submission) => currentRoundIds.has(submission.id));
   const selectedJudges = judgeIds.map(judgeById).filter((judge): judge is Judge => Boolean(judge && judge.status === "ACTIVE"));
   const currentContestAssignments = filteredForContest;
   const metricContests = contestFilter === "ALL" ? contests : contests.filter((contest) => contest.id === contestFilter);
+  // Bài hợp lệ ở vòng hiện tại chưa giao cho giám khảo nào của vòng đó
   const metricEligible = metricContests.reduce((total, contest) => {
-    const assignedIds = new Set(managed.filter((item) => item.contestId === contest.id).flatMap((item) => item.submissionIds));
-    return total + (setups[contest.id]?.submissions ?? []).filter((item) => !assignedIds.has(item.id)).length;
+    const setup = setups[contest.id];
+    const roundId = currentRoundOf(setup)?.id;
+    const assignedIds = new Set(managed.filter((item) => item.contestId === contest.id && item.roundId === roundId).flatMap((item) => item.submissionIds));
+    return total + (setup?.currentRoundSubmissionIds ?? []).filter((id) => !assignedIds.has(id)).length;
   }, 0);
   const assignedJudgeIds = new Set(currentContestAssignments.map((row) => row.judge.id));
   const noWorkCount = activeJudges.filter((judge) => !assignedJudgeIds.has(judge.id)).length;
@@ -177,6 +185,7 @@ export function AssignmentsView(_props: OrganizerViewProps) {
   const openDialog = (kind: "AUTO" | "MANUAL") => {
     setJudgeIds(activeJudges.map((judge) => judge.id));
     setDialogContestId(contestFilter === "ALL" ? contests[0]?.id ?? "" : contestFilter);
+    setDialogCategory("");
     setDialog(kind);
   };
   const toggleJudge = (id: string) => setJudgeIds((ids) => ids.includes(id) ? ids.filter((item) => item !== id) : [...ids, id]);
@@ -188,22 +197,25 @@ export function AssignmentsView(_props: OrganizerViewProps) {
     showToast("Đã lưu tiêu chí chấm điểm", "success");
   };
 
-  /** Mỗi giám khảo được chọn chấm toàn bộ bài đã duyệt của cuộc thi (backend gộp vào phân công sẵn có) */
-  const confirmAssignment = async (assignedDeadline?: string) => {
-    if (!selectedContest || !selectedJudges.length || !eligibleSubmissions.length) return;
+  /** Gọi API phân công theo đúng cách chia đã xem trước; backend gộp vào phân công sẵn có nên không giao trùng */
+  const confirmAssignment = async (assignedDeadline: string | undefined, plan: AssignmentPlanItem[]) => {
+    if (!selectedContest || !plan.length) return;
     setIsSubmitting(true);
     try {
-      for (const judge of selectedJudges) {
+      for (const item of plan) {
         await organizerJudgingService.assign({
           contestId: selectedContest.id,
-          judgeId: judge.id,
-          submissionIds: eligibleSubmissions.map((submission) => submission.id),
-          deadline: assignedDeadline || undefined,
+          judgeId: item.judgeId,
+          submissionIds: item.submissionIds,
+          category: item.category,
+          deadline: assignedDeadline,
         });
       }
       // Backend tự tạo thông báo phân công cho từng giám khảo
       await Promise.all([assignmentsQuery.refetch(), loadSetup(selectedContest.id)]);
-      showToast(`Đã phân công ${selectedJudges.length} giám khảo chấm ${eligibleSubmissions.length} bài cuộc thi "${selectedContest.name}"`, 'success');
+      const judgeCount = new Set(plan.map((item) => item.judgeId)).size;
+      const submissionCount = new Set(plan.flatMap((item) => item.submissionIds)).size;
+      showToast(`Đã phân công ${judgeCount} giám khảo chấm ${submissionCount} bài${dialogCategory ? ` hạng mục "${dialogCategory}"` : ""} của cuộc thi "${selectedContest.name}"`, 'success');
       setDialog(null);
     } catch (err: unknown) {
       showToast(errorMessage(err, "Không phân công được"), "error");
@@ -257,6 +269,21 @@ export function AssignmentsView(_props: OrganizerViewProps) {
     <AssignmentDetail row={detailRow} submissions={submissionsOf(detailRow.contest)} onBack={() => setDetailId(null)} onRemind={() => void remind(detailRow)} />
   </>;
 
+  if (isAdvancementOpen) {
+    return (
+      <>
+        <Toast toast={toast} onClose={() => setToast(null)} />
+        <RoundAdvancementPage
+          contests={contests}
+          initialContestId={contestFilter === "ALL" ? "" : contestFilter}
+          onBack={() => setIsAdvancementOpen(false)}
+          onDecided={(contestId) => void Promise.all([assignmentsQuery.refetch(), loadSetup(contestId)])}
+          onNotify={showToast}
+        />
+      </>
+    );
+  }
+
   if (dialog) {
     return (
       <>
@@ -266,18 +293,22 @@ export function AssignmentsView(_props: OrganizerViewProps) {
           contests={contests}
           activeJudges={activeJudges}
           selectedContestId={dialogContestId}
-          onSelectContestId={setDialogContestId}
+          onSelectContestId={(id) => { setDialogContestId(id); setDialogCategory(""); }}
           judgeIds={judgeIds}
           onToggleJudge={toggleJudge}
           onSelectAllJudges={() => setJudgeIds(activeJudges.map((j) => j.id))}
           onClearJudges={() => setJudgeIds([])}
           eligibleSubmissions={eligibleSubmissions}
+          categories={selectedSetup?.categories ?? []}
+          category={dialogCategory}
+          onSelectCategory={setDialogCategory}
           roundName={selectedRound?.name ?? null}
           roundEndDate={selectedRound?.endDate ?? null}
+          isLaterRound={(selectedSetup?.rounds.length ?? 0) > 1}
           criteria={selectedSetup?.criteria ?? []}
           onSaveCriteria={saveCriteria}
           isSubmitting={isSubmitting}
-          onConfirm={(deadline) => void confirmAssignment(deadline)}
+          onConfirm={(deadline, plan) => void confirmAssignment(deadline, plan)}
           onBack={() => setDialog(null)}
         />
       </>
@@ -287,7 +318,7 @@ export function AssignmentsView(_props: OrganizerViewProps) {
   return <section aria-label="Phân công giám khảo" className="relative space-y-5">
     <Toast toast={toast} onClose={() => setToast(null)} />
     <OrganizerPageHeader title="Phân công giám khảo" description="Chia bài chấm, theo dõi tiến độ và nhắc giám khảo theo từng cuộc thi."
-      action={<><button type="button" onClick={() => openDialog("MANUAL")} disabled={!activeJudges.length || !contests.length} className="inline-flex items-center gap-2 rounded-xl border border-blue-200 bg-white px-4 py-2.5 text-sm font-semibold text-blue-700 hover:bg-blue-50 disabled:opacity-50"><Plus size={16} />Phân công thủ công</button><button type="button" onClick={() => openDialog("AUTO")} disabled={!activeJudges.length || !contests.length} className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-blue-700 disabled:opacity-50"><Check size={16} />Tự động phân công</button></>} />
+      action={<><button type="button" onClick={() => setIsAdvancementOpen(true)} disabled={!contests.length} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"><GitBranch size={16} />Chuyển vòng</button><button type="button" onClick={() => openDialog("MANUAL")} disabled={!activeJudges.length || !contests.length} className="inline-flex items-center gap-2 rounded-xl border border-blue-200 bg-white px-4 py-2.5 text-sm font-semibold text-blue-700 hover:bg-blue-50 disabled:opacity-50"><Plus size={16} />Phân công thủ công</button><button type="button" onClick={() => openDialog("AUTO")} disabled={!activeJudges.length || !contests.length} className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-blue-700 disabled:opacity-50"><Check size={16} />Tự động phân công</button></>} />
     {isLoading && <StateMessage message="Đang tải cuộc thi, giám khảo và phân công..." />}
     {error && <StateMessage message={error} isError />}
     {contestsQuery.data && judgesQuery.data && assignmentsQuery.data && <>
@@ -306,7 +337,7 @@ export function AssignmentsView(_props: OrganizerViewProps) {
         const overloaded = row.submissionIds.length > avgLoad && row.submissionIds.length > 1;
         const daysLeft = row.deadline ? (new Date(`${row.deadline}T00:00:00`).getTime() - new Date().setHours(0, 0, 0, 0)) / 86400000 : Number.POSITIVE_INFINITY;
         const slow = row.progress < 50 && (row.status === "OVERDUE" || daysLeft >= 0 && daysLeft <= 3);
-        return <tr key={row.assignment.id} className="hover:bg-blue-50/30"><td className="px-3 py-3"><div className="flex items-center gap-2.5"><OrganizerAvatar name={row.judge.fullName} /><div><p className="font-semibold text-slate-800">{row.judge.fullName}</p><p className="text-xs text-slate-500">{row.judge.email}</p></div></div></td><td className="px-3 py-3 font-medium text-[#0B356B]">{row.contest.name}</td><td className="px-3 py-3 text-slate-600">{row.judge.specialty}</td><td className="px-3 py-3 font-semibold text-slate-700">{row.submissionIds.length}</td><td className="px-3 py-3"><div className="flex items-center gap-2"><div className="h-2 w-16 shrink-0 rounded-full bg-slate-100"><div className="h-2 rounded-full bg-blue-600" style={{ width: `${row.progress}%` }} /></div><span className="whitespace-nowrap text-xs text-slate-500">{row.reviewedIds.length}/{row.submissionIds.length}</span></div><p className="mt-1 whitespace-nowrap text-[11px] text-slate-500">Hạn: {row.deadline ? formatDate(row.deadline) : "Chưa thiết lập"}{row.assignment.remindersSent > 0 ? ` · đã nhắc ${row.assignment.remindersSent} lần` : ""}</p></td><td className="px-3 py-3"><div className="flex flex-wrap gap-1.5"><span className={`whitespace-nowrap rounded-full px-2 py-1 text-[11px] font-semibold ${STATUS_STYLE[row.status]}`}>{STATUS_TEXT[row.status]}</span>{overloaded && <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-amber-50 px-2 py-1 text-[11px] font-semibold text-amber-700"><AlertTriangle size={12} />Quá tải</span>}{slow && <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-rose-50 px-2 py-1 text-[11px] font-semibold text-rose-700"><Clock3 size={12} />Chậm tiến độ</span>}</div></td><td className="px-3 py-3"><div className="flex justify-end gap-1"><button type="button" onClick={() => setDetailId(row.assignment.id)} className="rounded-lg border border-blue-200 p-2 text-blue-700 hover:bg-blue-50" aria-label="Xem chi tiết phân công" title="Xem chi tiết"><Eye size={15} /></button><button type="button" onClick={() => { setReassignRow(row); setNewJudgeId(activeJudges.find((judge) => judge.id !== row.judge.id)?.id ?? ""); }} className="rounded-lg border border-slate-200 p-2 text-slate-600 hover:bg-slate-50" aria-label="Đổi giám khảo" title="Đổi giám khảo"><UserRoundCheck size={15} /></button><button type="button" onClick={() => void remind(row)} className="rounded-lg border border-slate-200 p-2 text-slate-600 hover:bg-slate-50" aria-label="Gửi nhắc chấm" title="Gửi nhắc chấm"><Bell size={15} /></button><button type="button" onClick={() => setRevokeRow(row)} className="rounded-lg border border-rose-200 p-2 text-rose-600 hover:bg-rose-50" aria-label="Thu hồi phân công" title="Thu hồi"><X size={15} /></button></div></td></tr>;
+        return <tr key={row.assignment.id} className="hover:bg-blue-50/30"><td className="px-3 py-3"><div className="flex items-center gap-2.5"><OrganizerAvatar name={row.judge.fullName} /><div><p className="font-semibold text-slate-800">{row.judge.fullName}</p><p className="text-xs text-slate-500">{row.judge.email}</p></div></div></td><td className="px-3 py-3 font-medium text-[#0B356B]">{row.contest.name}{row.assignment.category && <span className="ml-1.5 inline-block rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700">{row.assignment.category}</span>}</td><td className="px-3 py-3 text-slate-600">{row.judge.specialty}</td><td className="px-3 py-3 font-semibold text-slate-700">{row.submissionIds.length}</td><td className="px-3 py-3"><div className="flex items-center gap-2"><div className="h-2 w-16 shrink-0 rounded-full bg-slate-100"><div className="h-2 rounded-full bg-blue-600" style={{ width: `${row.progress}%` }} /></div><span className="whitespace-nowrap text-xs text-slate-500">{row.reviewedIds.length}/{row.submissionIds.length}</span></div><p className="mt-1 whitespace-nowrap text-[11px] text-slate-500">Hạn: {row.deadline ? formatDate(row.deadline) : "Chưa thiết lập"}{row.assignment.remindersSent > 0 ? ` · đã nhắc ${row.assignment.remindersSent} lần` : ""}</p></td><td className="px-3 py-3"><div className="flex flex-wrap gap-1.5"><span className={`whitespace-nowrap rounded-full px-2 py-1 text-[11px] font-semibold ${STATUS_STYLE[row.status]}`}>{STATUS_TEXT[row.status]}</span>{overloaded && <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-amber-50 px-2 py-1 text-[11px] font-semibold text-amber-700"><AlertTriangle size={12} />Quá tải</span>}{slow && <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-rose-50 px-2 py-1 text-[11px] font-semibold text-rose-700"><Clock3 size={12} />Chậm tiến độ</span>}</div></td><td className="px-3 py-3"><div className="flex justify-end gap-1"><button type="button" onClick={() => setDetailId(row.assignment.id)} className="rounded-lg border border-blue-200 p-2 text-blue-700 hover:bg-blue-50" aria-label="Xem chi tiết phân công" title="Xem chi tiết"><Eye size={15} /></button><button type="button" onClick={() => { setReassignRow(row); setNewJudgeId(activeJudges.find((judge) => judge.id !== row.judge.id)?.id ?? ""); }} className="rounded-lg border border-slate-200 p-2 text-slate-600 hover:bg-slate-50" aria-label="Đổi giám khảo" title="Đổi giám khảo"><UserRoundCheck size={15} /></button><button type="button" onClick={() => void remind(row)} className="rounded-lg border border-slate-200 p-2 text-slate-600 hover:bg-slate-50" aria-label="Gửi nhắc chấm" title="Gửi nhắc chấm"><Bell size={15} /></button><button type="button" onClick={() => setRevokeRow(row)} className="rounded-lg border border-rose-200 p-2 text-rose-600 hover:bg-rose-50" aria-label="Thu hồi phân công" title="Thu hồi"><X size={15} /></button></div></td></tr>;
       })}{pageRows.length === 0 && <tr><td colSpan={7} className="px-4 py-14 text-center"><ClipboardList size={28} className="mx-auto text-slate-300" /><p className="mt-3 font-semibold text-slate-700">Chưa có phân công phù hợp</p><p className="mt-1 text-sm text-slate-500">Chọn cuộc thi rồi bắt đầu phân công bài hợp lệ cho giám khảo.</p></td></tr>}</tbody></table></div>
       <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 px-4 py-3 text-xs text-slate-600"><span>Hiển thị {filteredRows.length ? (currentPage - 1) * pageSize + 1 : 0}–{Math.min(currentPage * pageSize, filteredRows.length)} trong {filteredRows.length} phân công</span><div className="flex items-center gap-2"><label className="flex items-center gap-2">Dòng<select value={pageSize} onChange={(event) => { setPageSize(Number(event.target.value)); setPage(1); }} className="rounded-md border border-slate-200 bg-white px-2 py-1.5">{[10, 20, 50].map((size) => <option key={size} value={size}>{size}</option>)}</select></label><button type="button" aria-label="Trang trước" disabled={currentPage <= 1} onClick={() => setPage((value) => value - 1)} className="rounded-md border border-slate-200 p-1.5 disabled:opacity-40"><ChevronLeft size={16} /></button><span>{currentPage}/{pageCount}</span><button type="button" aria-label="Trang sau" disabled={currentPage >= pageCount} onClick={() => setPage((value) => value + 1)} className="rounded-md border border-slate-200 p-1.5 disabled:opacity-40"><ChevronRight size={16} /></button></div></footer></div>
       <p className="flex items-start gap-2 text-xs leading-5 text-slate-500"><Clock3 size={14} className="mt-0.5 shrink-0" />Hạn chấm là ngày kết thúc của vòng chấm. Phân công, tiêu chí và tiến độ chấm được lưu trên hệ thống và đồng bộ với tài khoản giám khảo.</p>

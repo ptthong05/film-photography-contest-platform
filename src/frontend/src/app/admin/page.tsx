@@ -9,6 +9,7 @@ import { ArchiveView } from './views/ArchiveView';
 import { AiSettingsView } from './views/AiSettingsView';
 import { SettingsView } from './views/SettingsView';
 import { LogsView } from './views/LogsView';
+import { CriteriaTemplatesView } from './views/CriteriaTemplatesView';
 import { ProfileView, readAdminDemoProfile } from './views/ProfileView';
 
 const ADMIN_VIEW_KEY = 'admin_active_view';
@@ -19,7 +20,7 @@ export default function AdminPage() {
   const [activeView, setActiveView] = useState<AdminView>(() => {
     if (typeof window !== 'undefined') {
       const saved = localStorage.getItem(ADMIN_VIEW_KEY) as AdminView | null;
-      const validViews: AdminView[] = ['dashboard', 'users', 'contests', 'submissions', 'archive', 'ai-settings', 'settings', 'logs', 'profile'];
+      const validViews: AdminView[] = ['dashboard', 'users', 'contests', 'submissions', 'archive', 'ai-settings', 'settings', 'logs', 'criteria-templates', 'profile'];
       if (saved && validViews.includes(saved)) {
         return saved;
       }
@@ -101,6 +102,8 @@ export default function AdminPage() {
         <SettingsView onNavigate={handleNavigate} />
       ) : activeView === 'logs' ? (
         <LogsView />
+      ) : activeView === 'criteria-templates' ? (
+        <CriteriaTemplatesView />
       ) : (
         <ProfileView onNameSaved={setAdminName} />
       )}
