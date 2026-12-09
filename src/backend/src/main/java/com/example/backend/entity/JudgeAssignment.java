@@ -54,6 +54,18 @@ public class JudgeAssignment extends BaseEntity {
     @Column(nullable = false)
     private int remindersSent;
 
+    /** Hạng mục dùng ở lần phân công gần nhất (chỉ để hiển thị/đối chiếu; phạm vi chấm vẫn theo submissionIds) */
+    @Column(length = 100)
+    private String category;
+
+    public String getCategory() {
+        return category;
+    }
+
+    public void setCategory(String category) {
+        this.category = category;
+    }
+
     public Long getContestId() {
         return contestId;
     }

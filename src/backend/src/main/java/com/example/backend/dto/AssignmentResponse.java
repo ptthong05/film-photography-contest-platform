@@ -4,7 +4,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 
-/** submissionIds đã được bung ra: phân công "toàn bộ bài" (rỗng trong DB) trả về mọi bài VERIFIED của cuộc thi. */
+/** submissionIds đã được bung ra: phân công "toàn bộ bài" (rỗng trong DB) trả về mọi bài hợp lệ của vòng. */
 public record AssignmentResponse(
         String id,
         String contestId,
@@ -18,6 +18,8 @@ public record AssignmentResponse(
         List<String> reviewedSubmissionIds,
         int remindersSent,
         LocalDate deadline,
-        Instant updatedAt
+        Instant updatedAt,
+        /** Hạng mục dùng ở lần phân công gần nhất; null khi chọn bài lẻ */
+        String category
 ) {
 }

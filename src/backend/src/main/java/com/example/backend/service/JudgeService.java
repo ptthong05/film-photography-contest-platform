@@ -8,24 +8,26 @@ import com.example.backend.dto.JudgeSubmissionResponse;
 import com.example.backend.dto.JudgingCriterionResponse;
 import com.example.backend.dto.JudgingRoundResponse;
 import com.example.backend.entity.Contest;
+import com.example.backend.entity.EvaluationAudit;
 import com.example.backend.entity.Evaluation;
 import com.example.backend.entity.JudgeAssignment;
 import com.example.backend.entity.JudgingCriterion;
 import com.example.backend.entity.Round;
 import com.example.backend.entity.Submission;
 import com.example.backend.entity.embedded.CriterionScore;
+import com.example.backend.enums.EvaluationAuditAction;
 import com.example.backend.enums.EvaluationStatus;
-import com.example.backend.enums.SubmissionStatus;
+import com.example.backend.enums.PublicationStatus;
 import com.example.backend.exception.BadRequestException;
 import com.example.backend.exception.ConflictException;
 import com.example.backend.exception.ResourceNotFoundException;
 import com.example.backend.repository.ContestRepository;
-import com.example.backend.repository.ContestResultRepository;
+import com.example.backend.repository.ResultPublicationRepository;
+import com.example.backend.repository.EvaluationAuditRepository;
 import com.example.backend.repository.EvaluationRepository;
 import com.example.backend.repository.JudgeAssignmentRepository;
 import com.example.backend.repository.JudgingCriterionRepository;
 import com.example.backend.repository.RoundRepository;
-import com.example.backend.repository.SubmissionRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -33,6 +35,7 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -44,7 +47,8 @@ import java.util.stream.Collectors;
 
 /**
  * Nghiệp vụ chấm thi của giám khảo. Mọi thao tác đều đi qua findScopes(): giám khảo chỉ thấy và chỉ chấm được
- * bài VERIFIED nằm trong judge_assignments của chính mình (submissionIds rỗng = toàn bộ bài VERIFIED của cuộc thi).
+ * bài nằm trong judge_assignments của chính mình và hợp lệ ở vòng đó (AssignedSubmissionResolver: vòng đầu là
+ * bài VERIFIED, từ vòng hai chỉ bài được chuyển vòng). Mỗi lần lưu phiếu ghi một dòng evaluation_audits.
  * Bài ngoài phạm vi trả 404 thay vì 403 để không lộ bài đó có tồn tại.
  */
 @Service
@@ -62,26 +66,29 @@ public class JudgeService {
     private final JudgeAssignmentRepository judgeAssignmentRepository;
     private final ContestRepository contestRepository;
     private final RoundRepository roundRepository;
-    private final SubmissionRepository submissionRepository;
+    private final AssignedSubmissionResolver submissionResolver;
     private final EvaluationRepository evaluationRepository;
+    private final EvaluationAuditRepository auditRepository;
     private final JudgingCriterionRepository criterionRepository;
-    private final ContestResultRepository resultRepository;
+    private final ResultPublicationRepository publicationRepository;
 
     public JudgeService(
             JudgeAssignmentRepository judgeAssignmentRepository,
             ContestRepository contestRepository,
             RoundRepository roundRepository,
-            SubmissionRepository submissionRepository,
+            AssignedSubmissionResolver submissionResolver,
             EvaluationRepository evaluationRepository,
+            EvaluationAuditRepository auditRepository,
             JudgingCriterionRepository criterionRepository,
-            ContestResultRepository resultRepository) {
+            ResultPublicationRepository publicationRepository) {
         this.judgeAssignmentRepository = judgeAssignmentRepository;
         this.contestRepository = contestRepository;
         this.roundRepository = roundRepository;
-        this.submissionRepository = submissionRepository;
+        this.submissionResolver = submissionResolver;
         this.evaluationRepository = evaluationRepository;
+        this.auditRepository = auditRepository;
         this.criterionRepository = criterionRepository;
-        this.resultRepository = resultRepository;
+        this.publicationRepository = publicationRepository;
     }
 
     public List<JudgeSubmissionResponse> getAssignedSubmissions(String judgeId) {
@@ -126,7 +133,7 @@ public class JudgeService {
                             .toList(),
                     scopes.size(),
                     evaluatedCount,
-                    resultRepository.existsByContestId(contest.getId()));
+                    isPublished(contest.getId()));
         }).toList();
     }
 
@@ -177,7 +184,7 @@ public class JudgeService {
             throw new ConflictException("Phiếu chấm đã được gửi chính thức, không thể chỉnh sửa");
         }
         // Kết quả đã chụp điểm lúc công bố; cho chấm tiếp sẽ làm phiếu lệch với kết quả chính thức
-        if (resultRepository.existsByContestId(scope.contest().getId())) {
+        if (isPublished(scope.contest().getId())) {
             throw new ConflictException("Cuộc thi đã công bố kết quả, không thể chấm thêm");
         }
         // Giao diện đã khoá ô chấm khi hết hạn; kiểm tra lại ở server để không gọi thẳng API vượt hạn được
@@ -201,6 +208,8 @@ public class JudgeService {
             throw new BadRequestException("Vui lòng nhập nhận xét trước khi gửi");
         }
 
+        EvaluationAuditAction action = request.isFinal() ? EvaluationAuditAction.FINALIZED
+                : evaluation.getCreatedAt() == null ? EvaluationAuditAction.DRAFT_CREATED : EvaluationAuditAction.DRAFT_UPDATED;
         evaluation.setScores(new ArrayList<>(request.scores()));
         evaluation.setComment(comment);
         evaluation.setPrivateNote(request.privateNote() == null ? null : request.privateNote().trim());
@@ -211,8 +220,26 @@ public class JudgeService {
             evaluation.setStatus(EvaluationStatus.FINALIZED);
             evaluation.setFinalizedAt(Instant.now());
         }
-        // Flush để @PreUpdate cập nhật updatedAt trước khi trả về
-        return EvaluationResponse.fromEntity(evaluationRepository.saveAndFlush(evaluation));
+        // Flush để @PreUpdate cập nhật updatedAt và để lỗi trùng/khóa lạc quan nổ ra ngay trong transaction này
+        Evaluation saved = evaluationRepository.saveAndFlush(evaluation);
+        auditRepository.save(audit(saved, action, totalScore));
+        return EvaluationResponse.fromEntity(saved);
+    }
+
+    private static EvaluationAudit audit(Evaluation evaluation, EvaluationAuditAction action, Double totalScore) {
+        EvaluationAudit audit = new EvaluationAudit();
+        audit.setEvaluationId(evaluation.getId());
+        audit.setContestId(evaluation.getContestId());
+        audit.setRoundId(evaluation.getRoundId());
+        audit.setSubmissionId(evaluation.getSubmissionId());
+        audit.setJudgeId(evaluation.getJudgeId());
+        audit.setAction(action);
+        audit.setTotalScore(totalScore);
+        audit.setScoresSnapshot(evaluation.getScores().stream()
+                .map(score -> score.criterionId() + "=" + score.score())
+                .collect(Collectors.joining(";")));
+        audit.setEvaluationVersion(evaluation.getVersion());
+        return audit;
     }
 
     /**
@@ -261,26 +288,13 @@ public class JudgeService {
             if (contest == null || round == null) {
                 continue;
             }
-            for (Submission submission : findAssignedSubmissions(assignment)) {
+            for (Submission submission : submissionResolver.forAssignment(assignment, round)) {
                 AssignedScope scope = new AssignedScope(submission, contest, round);
                 scopeBySubmission.merge(submission.getId(), scope, (current, candidate) ->
                         order(candidate.round()) > order(current.round()) ? candidate : current);
             }
         }
         return new ArrayList<>(scopeBySubmission.values());
-    }
-
-    private List<Submission> findAssignedSubmissions(JudgeAssignment assignment) {
-        // submissions.contest_id của tv3 lưu dạng chuỗi trong khi contests.id là số
-        String contestId = String.valueOf(assignment.getContestId());
-        if (assignment.getSubmissionIds().isEmpty()) {
-            return submissionRepository.findByContestIdAndStatus(contestId, SubmissionStatus.VERIFIED);
-        }
-        // Lọc lại theo cuộc thi và trạng thái: id bị phân công nhầm hoặc bài đã bị loại vẫn không được chấm
-        return submissionRepository.findAllById(assignment.getSubmissionIds()).stream()
-                .filter(item -> contestId.equals(item.getContestId()))
-                .filter(item -> item.getStatus() == SubmissionStatus.VERIFIED)
-                .toList();
     }
 
     private AssignedScope requireScope(String judgeId, String submissionId) {
@@ -306,6 +320,8 @@ public class JudgeService {
 
     private List<JudgeSubmissionResponse> toResponses(String judgeId, List<AssignedScope> scopes) {
         Map<String, Evaluation> evaluationByKey = evaluationsByKey(judgeId);
+        // Cuộc thi đã công bố thì phiếu bị khoá: giao diện tắt nút chấm thay vì để backend báo lỗi khi lưu
+        Map<Long, Boolean> publishedByContest = new HashMap<>();
         return scopes.stream().map(scope -> {
             Submission submission = scope.submission();
             Evaluation evaluation = evaluationByKey.get(key(submission.getId(), scope.round().getId()));
@@ -330,7 +346,8 @@ public class JudgeService {
                     submission.getMetadata(),
                     evaluation == null ? NOT_STARTED : evaluation.getStatus().name(),
                     isFinalized ? evaluation.getTotalScore() : null,
-                    isFinalized ? evaluation.getFinalizedAt() : null);
+                    isFinalized ? evaluation.getFinalizedAt() : null,
+                    publishedByContest.computeIfAbsent(scope.contest().getId(), this::isPublished));
         }).toList();
     }
 
@@ -377,5 +394,10 @@ public class JudgeService {
 
     private static String formatScore(double value) {
         return value == Math.floor(value) ? String.valueOf((long) value) : String.valueOf(value);
+    }
+
+    /** Đã thu hồi công bố thì giám khảo được chấm tiếp */
+    private boolean isPublished(Long contestId) {
+        return publicationRepository.existsByContestIdAndStatus(contestId, PublicationStatus.PUBLISHED);
     }
 }

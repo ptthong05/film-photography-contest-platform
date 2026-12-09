@@ -60,6 +60,8 @@ public class AssignmentService {
     private final UserRepository userRepository;
     private final JudgingCriterionRepository criterionRepository;
     private final NotificationService notificationService;
+    private final AssignedSubmissionResolver submissionResolver;
+    private final CriteriaTemplateService templateService;
 
     public AssignmentService(
             JudgeAssignmentRepository assignmentRepository,
@@ -69,8 +71,12 @@ public class AssignmentService {
             EvaluationRepository evaluationRepository,
             UserRepository userRepository,
             JudgingCriterionRepository criterionRepository,
-            NotificationService notificationService) {
+            NotificationService notificationService,
+            AssignedSubmissionResolver submissionResolver,
+            CriteriaTemplateService templateService) {
         this.notificationService = notificationService;
+        this.submissionResolver = submissionResolver;
+        this.templateService = templateService;
         this.assignmentRepository = assignmentRepository;
         this.contestRepository = contestRepository;
         this.roundRepository = roundRepository;
@@ -90,37 +96,75 @@ public class AssignmentService {
      */
     public AssignmentSetupResponse getSetup(String contestId) {
         Contest contest = requireContest(parseId(contestId, "Mã cuộc thi không hợp lệ"));
+        List<Submission> verified = submissionRepository
+                .findByContestIdAndStatus(String.valueOf(contest.getId()), SubmissionStatus.VERIFIED);
+        List<Round> rounds = roundRepository.findByContestIdOrderByRoundOrderAsc(contest.getId());
+        // Vòng hiện tại = vòng có thứ tự lớn nhất; chưa có vòng thì vòng đầu sẽ được tạo nên mọi bài đã duyệt đều hợp lệ
+        List<Submission> eligible = rounds.isEmpty()
+                ? verified
+                : submissionResolver.eligibleForRound(contest.getId(), rounds.get(rounds.size() - 1));
         return new AssignmentSetupResponse(
                 String.valueOf(contest.getId()),
                 contest.getTitle(),
-                roundRepository.findByContestIdOrderByRoundOrderAsc(contest.getId()).stream()
+                rounds.stream()
                         .map(JudgingRoundResponse::fromEntity)
                         .toList(),
                 criterionRepository.findByContestIdOrderByDisplayOrderAsc(contest.getId()).stream()
                         .map(JudgingCriterionResponse::fromEntity)
                         .toList(),
-                submissionRepository
-                        .findByContestIdAndStatus(String.valueOf(contest.getId()), SubmissionStatus.VERIFIED).stream()
-                        .sorted(Comparator.comparing(Submission::getCreatedAt))
+                verified.stream()
+                        .sorted(Comparator.comparing(Submission::getCreatedAt, Comparator.nullsLast(Comparator.naturalOrder())))
                         .map(SubmissionSummaryResponse::fromEntity)
-                        .toList());
+                        .toList(),
+                eligible.stream()
+                        .filter(item -> item.getCategory() != null && !item.getCategory().isBlank())
+                        .collect(Collectors.groupingBy(item -> item.getCategory().trim(), java.util.TreeMap::new,
+                                Collectors.counting()))
+                        .entrySet().stream()
+                        .map(entry -> new AssignmentSetupResponse.CategoryCount(entry.getKey(), entry.getValue().intValue()))
+                        .toList(),
+                eligible.stream().map(Submission::getId).toList());
     }
 
-    /** Gộp vào phân công sẵn có của giám khảo ở cùng vòng, tránh vi phạm unique (contest, round, judge) */
+    /**
+     * Phân công theo bài lẻ và/hoặc theo hạng mục ở một vòng. Bài phải hợp lệ ở vòng đó (vòng đầu: đã duyệt;
+     * từ vòng hai: đã được chuyển vào vòng). Gộp vào phân công sẵn có của giám khảo ở cùng vòng nên một bài không bị
+     * giao trùng cho cùng giám khảo; cuộc thi chưa có tiêu chí thì áp bộ tiêu chí mặc định ảnh phim.
+     */
     @Transactional
     public AssignmentResponse assign(AssignmentRequest request, AuthenticatedUser actor) {
         Contest contest = requireContest(parseId(request.contestId(), "Mã cuộc thi không hợp lệ"));
         User judge = requireActiveJudge(request.judgeId());
         Round round = resolveRound(contest, request.roundId(), request.deadline());
+        boolean firstRound = submissionResolver.isFirstRound(contest.getId(), round);
 
-        Set<String> verifiedIds = submissionRepository
-                .findByContestIdAndStatus(String.valueOf(contest.getId()), SubmissionStatus.VERIFIED).stream()
+        List<Submission> eligible = submissionResolver.eligibleForRound(contest.getId(), round);
+        Set<String> eligibleIds = eligible.stream().map(Submission::getId).collect(Collectors.toSet());
+        String category = request.category() == null || request.category().isBlank() ? null : request.category().trim();
+        Set<String> categoryIds = category == null ? null : eligible.stream()
+                .filter(item -> item.getCategory() != null && item.getCategory().trim().equalsIgnoreCase(category))
                 .map(Submission::getId)
                 .collect(Collectors.toSet());
-        List<String> requested = request.submissionIds().stream().distinct().toList();
-        if (!verifiedIds.containsAll(requested)) {
-            throw new BadRequestException("Chỉ phân công được bài đã duyệt của cuộc thi này");
+        if (categoryIds != null && categoryIds.isEmpty()) {
+            throw new BadRequestException("Hạng mục \"" + category + "\" không có bài hợp lệ ở vòng \"" + round.getName() + "\"");
         }
+
+        List<String> requested = request.submissionIdsOrEmpty().stream().distinct().toList();
+        if (!eligibleIds.containsAll(requested)) {
+            throw new BadRequestException(firstRound
+                    ? "Chỉ phân công được bài đã duyệt của cuộc thi này"
+                    : "Chỉ phân công được bài đã được chuyển vào vòng \"" + round.getName() + "\"");
+        }
+        if (categoryIds != null && !categoryIds.containsAll(requested)) {
+            throw new BadRequestException("Có bài không thuộc hạng mục \"" + category + "\"");
+        }
+        if (requested.isEmpty()) {
+            if (categoryIds == null) {
+                throw new BadRequestException("Vui lòng chọn bài dự thi hoặc hạng mục cần phân công");
+            }
+            requested = eligible.stream().map(Submission::getId).filter(categoryIds::contains).toList();
+        }
+        templateService.applyDefaultIfMissing(contest.getId());
 
         JudgeAssignment assignment = assignmentRepository
                 .findByContestIdAndRoundIdAndJudgeId(contest.getId(), round.getId(), judge.getId())
@@ -131,11 +175,17 @@ public class AssignmentService {
                     created.setJudgeId(judge.getId());
                     return created;
                 });
-        Set<String> merged = new LinkedHashSet<>(assignment.getSubmissionIds());
-        int before = merged.size();
-        merged.addAll(requested);
-        int added = merged.size() - before;
-        assignment.setSubmissionIds(new ArrayList<>(merged));
+        // Phân công cũ dạng "toàn bộ bài" (danh sách rỗng) đã bao mọi bài của vòng: không thu hẹp lại, không báo trùng
+        boolean coversAll = assignment.getCreatedAt() != null && assignment.getSubmissionIds().isEmpty();
+        int added = 0;
+        if (!coversAll) {
+            Set<String> merged = new LinkedHashSet<>(assignment.getSubmissionIds());
+            int before = merged.size();
+            merged.addAll(requested);
+            added = merged.size() - before;
+            assignment.setSubmissionIds(new ArrayList<>(merged));
+        }
+        assignment.setCategory(category);
         assignment.setAssignedBy(actor.id());
         AssignmentResponse response = toResponse(assignmentRepository.save(assignment));
         // Bấm phân công lại đúng các bài cũ thì không báo trùng
@@ -216,13 +266,9 @@ public class AssignmentService {
         Contest contest = contestRepository.findById(assignment.getContestId()).orElse(null);
         Round round = roundRepository.findById(assignment.getRoundId()).orElse(null);
         User judge = userRepository.findById(assignment.getJudgeId()).orElse(null);
-        List<String> submissionIds = assignment.getSubmissionIds().isEmpty()
-                ? submissionRepository
-                        .findByContestIdAndStatus(String.valueOf(assignment.getContestId()), SubmissionStatus.VERIFIED)
-                        .stream()
-                        .map(Submission::getId)
-                        .toList()
-                : List.copyOf(assignment.getSubmissionIds());
+        List<String> submissionIds = round == null
+                ? List.copyOf(assignment.getSubmissionIds())
+                : submissionResolver.forAssignment(assignment, round).stream().map(Submission::getId).toList();
         Set<String> finalized = evaluationRepository.findByJudgeId(assignment.getJudgeId()).stream()
                 .filter(item -> item.getStatus() == EvaluationStatus.FINALIZED)
                 .filter(item -> assignment.getRoundId().equals(item.getRoundId()))
@@ -242,7 +288,8 @@ public class AssignmentService {
                 submissionIds.stream().filter(finalized::contains).toList(),
                 assignment.getRemindersSent(),
                 round == null || round.getEndDate() == null ? null : round.getEndDate().toLocalDate(),
-                assignment.getUpdatedAt());
+                assignment.getUpdatedAt(),
+                assignment.getCategory());
     }
 
     /**

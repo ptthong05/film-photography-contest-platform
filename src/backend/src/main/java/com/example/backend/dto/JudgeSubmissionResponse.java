@@ -30,6 +30,8 @@ public record JudgeSubmissionResponse(
         String evaluationStatus,
         /** null khi phiếu chưa FINALIZED */
         Double totalScore,
-        Instant evaluatedAt
+        Instant evaluatedAt,
+        /** Cuộc thi đang công bố kết quả: phiếu bị khoá, không chấm/sửa được cho tới khi thu hồi */
+        boolean resultPublished
 ) {
 }
