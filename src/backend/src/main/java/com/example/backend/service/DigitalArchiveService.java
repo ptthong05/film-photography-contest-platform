@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.stream.Collectors;
 
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import com.example.backend.dto.DigitalArchiveRequest;
 import com.example.backend.dto.DigitalArchiveResponse;
@@ -24,6 +25,8 @@ public class DigitalArchiveService {
         this.contestRepository = contestRepository;
     }
 
+    /** Đọc contest (lazy) khi map response nên cần session; dự án tắt open-in-view */
+    @Transactional(readOnly = true)
     public List<DigitalArchiveResponse> getAllArchives(Integer year, String awardName, String keyword) {
         List<DigitalArchive> archives;
 
@@ -42,6 +45,7 @@ public class DigitalArchiveService {
                 .collect(Collectors.toList());
     }
 
+    @Transactional(readOnly = true)
     public DigitalArchiveResponse getArchiveById(Long id) {
         DigitalArchive archive = archiveRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy tác phẩm lưu trữ với id: " + id));

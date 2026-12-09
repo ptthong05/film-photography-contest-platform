@@ -14,19 +14,27 @@ import java.time.Instant;
 /**
  * Kết quả chính thức của một bài khi ban tổ chức công bố cuộc thi.
  * Điểm và thứ hạng được chụp lại tại thời điểm công bố để kết quả không đổi khi dữ liệu chấm thay đổi sau đó.
+ * Mỗi bản ghi thuộc một lần công bố (result_publications); thu hồi không xoá bản ghi để giữ lịch sử.
  */
 @Entity
 @Table(
         name = "contest_results",
         uniqueConstraints = @UniqueConstraint(
-                name = "uk_result_contest_submission",
-                columnNames = {"contest_id", "submission_id"}),
+                name = "uk_result_publication_submission",
+                columnNames = {"publication_id", "submission_id"}),
         indexes = @Index(name = "idx_result_contest", columnList = "contest_id"))
 public class ContestResult extends BaseEntity {
 
     /** -> contests.id */
     @Column(nullable = false)
     private Long contestId;
+
+    /** -> result_publications.id; null chỉ với dữ liệu cũ trước khi có bảng công bố (được gán lúc khởi động) */
+    @Column(length = 36)
+    private String publicationId;
+
+    /** -> digital_archives.id của bản lưu trữ tạo khi công bố; null nếu bài không đạt giải */
+    private Long archiveId;
 
     /** -> submissions.id */
     @Column(nullable = false, length = 36)
@@ -50,6 +58,22 @@ public class ContestResult extends BaseEntity {
 
     @Column(nullable = false)
     private Instant publishedAt;
+
+    public String getPublicationId() {
+        return publicationId;
+    }
+
+    public void setPublicationId(String publicationId) {
+        this.publicationId = publicationId;
+    }
+
+    public Long getArchiveId() {
+        return archiveId;
+    }
+
+    public void setArchiveId(Long archiveId) {
+        this.archiveId = archiveId;
+    }
 
     public Long getContestId() {
         return contestId;

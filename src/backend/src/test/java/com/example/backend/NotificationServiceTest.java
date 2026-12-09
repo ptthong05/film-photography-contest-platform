@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -30,7 +31,9 @@ import com.example.backend.repository.RoundRepository;
 import com.example.backend.repository.SubmissionRepository;
 import com.example.backend.repository.UserRepository;
 import com.example.backend.security.AuthenticatedUser;
+import com.example.backend.service.AssignedSubmissionResolver;
 import com.example.backend.service.AssignmentService;
+import com.example.backend.service.CriteriaTemplateService;
 import com.example.backend.service.NotificationService;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -120,6 +123,8 @@ class NotificationServiceTest {
         @Mock UserRepository users;
         @Mock JudgingCriterionRepository criteria;
         NotificationService notifier;
+        @Mock AssignedSubmissionResolver resolver;
+        @Mock CriteriaTemplateService templates;
         AssignmentService assignmentService;
         Contest contest;
         Round round;
@@ -128,7 +133,7 @@ class NotificationServiceTest {
         void setUp() {
             notifier = mock(NotificationService.class);
             assignmentService = new AssignmentService(
-                    assignments, contests, rounds, submissions, evaluations, users, criteria, notifier);
+                    assignments, contests, rounds, submissions, evaluations, users, criteria, notifier, resolver, templates);
 
             contest = new Contest();
             contest.setId(1L);
@@ -149,6 +154,7 @@ class NotificationServiceTest {
             when(rounds.findById(10L)).thenReturn(Optional.of(round));
             when(users.findById("judge-1")).thenReturn(Optional.of(judge));
             when(assignments.save(any(JudgeAssignment.class))).thenAnswer(call -> call.getArgument(0));
+            lenient().when(resolver.isFirstRound(1L, round)).thenReturn(true);
         }
 
         @Test
@@ -157,7 +163,7 @@ class NotificationServiceTest {
             when(rounds.findByContestIdOrderByRoundOrderAsc(1L)).thenReturn(List.of(round));
 
             assignmentService.assign(
-                    new AssignmentRequest("1", null, "judge-1", List.of("s1", "s2"), null),
+                    new AssignmentRequest("1", null, "judge-1", List.of("s1", "s2"), null, null),
                     new AuthenticatedUser("org-1", "org@gmail.com", Role.ORGANIZER));
 
             ArgumentCaptor<String> message = ArgumentCaptor.forClass(String.class);
@@ -175,7 +181,7 @@ class NotificationServiceTest {
                     .thenReturn(Optional.of(existing));
 
             assignmentService.assign(
-                    new AssignmentRequest("1", null, "judge-1", List.of("s1"), null),
+                    new AssignmentRequest("1", null, "judge-1", List.of("s1"), null, null),
                     new AuthenticatedUser("org-1", "org@gmail.com", Role.ORGANIZER));
 
             verify(notifier, never()).notify(any(), any(), any());
@@ -185,6 +191,13 @@ class NotificationServiceTest {
         void remindSendsDeadlineNotificationWithPendingCount() {
             JudgeAssignment existing = assignment(new ArrayList<>(List.of("s1", "s2", "s3")));
             when(assignments.findById("a-1")).thenReturn(Optional.of(existing));
+            List<Submission> assigned = new ArrayList<>();
+            for (String id : List.of("s1", "s2", "s3")) {
+                Submission submission = mock(Submission.class);
+                when(submission.getId()).thenReturn(id);
+                assigned.add(submission);
+            }
+            when(resolver.forAssignment(existing, round)).thenReturn(assigned);
 
             assignmentService.remind("a-1");
 
@@ -211,7 +224,9 @@ class NotificationServiceTest {
                 when(submission.getId()).thenReturn(id);
                 verified.add(submission);
             }
-            when(submissions.findByContestIdAndStatus("1", SubmissionStatus.VERIFIED)).thenReturn(verified);
+            lenient().when(submissions.findByContestIdAndStatus("1", SubmissionStatus.VERIFIED)).thenReturn(verified);
+            lenient().when(resolver.eligibleForRound(1L, round)).thenReturn(verified);
+            lenient().when(resolver.forAssignment(any(JudgeAssignment.class), any(Round.class))).thenReturn(verified);
         }
     }
 }

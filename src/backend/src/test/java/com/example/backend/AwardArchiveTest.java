@@ -7,16 +7,23 @@ import static org.mockito.Mockito.when;
 import com.example.backend.dto.AwardArchiveResponse;
 import com.example.backend.entity.Contest;
 import com.example.backend.entity.ContestResult;
+import com.example.backend.entity.ResultPublication;
 import com.example.backend.entity.Submission;
 import com.example.backend.entity.User;
 import com.example.backend.enums.PrizeRank;
+import com.example.backend.enums.PublicationStatus;
 import com.example.backend.repository.ContestRepository;
 import com.example.backend.repository.ContestResultRepository;
 import com.example.backend.repository.EvaluationRepository;
 import com.example.backend.repository.JudgeAssignmentRepository;
+import com.example.backend.repository.JudgingCriterionRepository;
+import com.example.backend.repository.PrizeStructureRepository;
+import com.example.backend.repository.ResultPublicationRepository;
 import com.example.backend.repository.RoundRepository;
 import com.example.backend.repository.SubmissionRepository;
 import com.example.backend.repository.UserRepository;
+import com.example.backend.service.AssignedSubmissionResolver;
+import com.example.backend.service.DigitalArchiveService;
 import com.example.backend.service.ResultService;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -39,16 +46,22 @@ class AwardArchiveTest {
     @Mock JudgeAssignmentRepository assignments;
     @Mock ContestResultRepository results;
     @Mock UserRepository users;
+    @Mock ResultPublicationRepository publications;
+    @Mock PrizeStructureRepository prizeStructures;
+    @Mock DigitalArchiveService archiveService;
+    @Mock JudgingCriterionRepository criteria;
+    @Mock AssignedSubmissionResolver resolver;
     ResultService service;
 
     @BeforeEach
     void init() {
-        service = new ResultService(contests, rounds, submissions, evaluations, assignments, results, users);
+        service = new ResultService(contests, rounds, submissions, evaluations, assignments, results,
+                publications, prizeStructures, criteria, users, archiveService, resolver);
     }
 
     @Test
     void emptyWhenNothingPublished() {
-        when(results.findByPrizeRankIsNotNull()).thenReturn(List.of());
+        when(publications.findByStatus(PublicationStatus.PUBLISHED)).thenReturn(List.of());
 
         assertThat(service.getAwardArchive()).isEmpty();
     }
@@ -60,7 +73,9 @@ class AwardArchiveTest {
         Submission first2025 = submission("Hoàng hôn", "u-1");
         Submission second2026 = submission("Sương sớm", "u-2");
         Submission first2026 = submission("Phố cũ", "u-1");
-        when(results.findByPrizeRankIsNotNull()).thenReturn(List.of(
+        ResultPublication active = new ResultPublication();
+        when(publications.findByStatus(PublicationStatus.PUBLISHED)).thenReturn(List.of(active));
+        when(results.findByPublicationIdInAndPrizeRankIsNotNull(List.of(active.getId()))).thenReturn(List.of(
                 result(1L, first2025, 1, PrizeRank.FIRST),
                 result(2L, second2026, 2, PrizeRank.SECOND),
                 result(2L, first2026, 1, PrizeRank.FIRST),
