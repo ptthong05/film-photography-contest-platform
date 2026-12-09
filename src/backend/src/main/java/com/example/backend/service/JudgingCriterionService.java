@@ -95,7 +95,8 @@ public class JudgingCriterionService {
                 .forEach(judgeId -> notificationService.notify(judgeId, NotificationType.CRITERIA_UPDATE, message));
     }
 
-    private static void validate(List<JudgingCriterionRequest> items) {
+    /** Dùng chung cho bộ tiêu chí của cuộc thi và bộ tiêu chí mẫu: không trùng tên, tổng trọng số 100% */
+    static void validate(List<JudgingCriterionRequest> items) {
         Set<String> names = new HashSet<>();
         for (JudgingCriterionRequest item : items) {
             if (!names.add(item.name().trim().toLowerCase(Locale.ROOT))) {
