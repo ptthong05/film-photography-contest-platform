@@ -5,6 +5,10 @@ import java.util.List;
 import java.util.stream.Collectors;
 
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import com.example.backend.enums.Role;
+import com.example.backend.exception.Tv3Exception;
+import com.example.backend.security.AuthenticatedUser;
 
 import com.example.backend.dto.RegistrationRequest;
 import com.example.backend.dto.RegistrationResponse;
@@ -18,6 +22,7 @@ import com.example.backend.repository.ContestRegistrationRepository;
 import com.example.backend.repository.ContestRepository;
 
 @Service
+@Transactional
 public class ContestRegistrationService {
 
     private final ContestRegistrationRepository registrationRepository;
@@ -29,7 +34,10 @@ public class ContestRegistrationService {
         this.contestRepository = contestRepository;
     }
 
-    public RegistrationResponse registerForContest(RegistrationRequest request) {
+    public RegistrationResponse registerForContest(RegistrationRequest request, AuthenticatedUser actor) {
+        if (actor == null || actor.role() != Role.PARTICIPANT || !actor.id().equals(request.getUserId())) {
+            throw new Tv3Exception(403, "Chỉ được đăng ký bằng tài khoản thí sinh của mình");
+        }
         Contest contest = contestRepository.findById(request.getContestId())
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy cuộc thi với id: " + request.getContestId()));
 
@@ -54,10 +62,10 @@ public class ContestRegistrationService {
         return toResponse(saved);
     }
 
-    public List<RegistrationResponse> getRegistrationsByContest(Long contestId, RegistrationStatus status) {
-        if (!contestRepository.existsById(contestId)) {
-            throw new ResourceNotFoundException("Không tìm thấy cuộc thi với id: " + contestId);
-        }
+    public List<RegistrationResponse> getRegistrationsByContest(Long contestId, RegistrationStatus status, AuthenticatedUser actor) {
+        Contest contest = contestRepository.findById(contestId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy cuộc thi"));
+        ContestService.requireManager(contest, actor);
         List<ContestRegistration> registrations = (status != null)
                 ? registrationRepository.findByContestIdAndStatus(contestId, status)
                 : registrationRepository.findByContestId(contestId);
@@ -67,14 +75,17 @@ public class ContestRegistrationService {
                 .collect(Collectors.toList());
     }
 
-    public List<RegistrationResponse> getRegistrationsByUser(String userId) {
+    public List<RegistrationResponse> getRegistrationsByUser(String userId, AuthenticatedUser actor) {
+        if (actor == null || (actor.role() != Role.ADMIN && !actor.id().equals(userId))) {
+            throw new Tv3Exception(403, "Không có quyền xem đơn đăng ký của người khác");
+        }
         return registrationRepository.findByUserId(userId)
                 .stream()
                 .map(this::toResponse)
                 .collect(Collectors.toList());
     }
 
-    public RegistrationResponse reviewRegistration(Long id, RegistrationStatus newStatus, String note) {
+    public RegistrationResponse reviewRegistration(Long id, RegistrationStatus newStatus, String note, AuthenticatedUser actor) {
         if (newStatus == null || newStatus == RegistrationStatus.PENDING) {
             throw new IllegalArgumentException("Trạng thái xét duyệt phải là APPROVED hoặc REJECTED");
         }
@@ -82,6 +93,7 @@ public class ContestRegistrationService {
         ContestRegistration registration = registrationRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy đơn đăng ký với id: " + id));
 
+        ContestService.requireManager(registration.getContest(), actor);
         registration.setStatus(newStatus);
         if (note != null) {
             registration.setNote(note);

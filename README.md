@@ -23,3 +23,4 @@ A comprehensive web and mobile platform for managing film photography contests. 
 - **Database:** PostgreSQL or MySQL
 - **AI Integration:** Computer Vision, OpenAI API, Image Similarity Detection
 - **Infrastructure:** Microsoft Azure / Firebase
+A01263861633a@

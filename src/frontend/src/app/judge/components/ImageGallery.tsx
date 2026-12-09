@@ -1,3 +1,4 @@
+import { Tv3Image } from '../../../components/Tv3Image';
 import { useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 
@@ -22,7 +23,7 @@ export function ImageGallery({ imageUrls, thumbnailUrls, title }: ImageGalleryPr
   return (
     <div>
       <div className="relative overflow-hidden rounded-xl bg-slate-900">
-        <img src={imageUrls[activeIndex]} alt={`${title} - ảnh ${activeIndex + 1}`} className="aspect-[3/2] w-full object-contain" />
+        <Tv3Image path={imageUrls[activeIndex]} alt={`${title} - ảnh ${activeIndex + 1}`} className="aspect-[3/2] w-full object-contain" />
         {total > 1 && (
           <>
             <button type="button" onClick={() => handleStep(-1)} className="absolute top-1/2 left-3 -translate-y-1/2 cursor-pointer rounded-full bg-white/90 p-2 text-slate-700 shadow hover:bg-white" aria-label="Ảnh trước">
@@ -47,7 +48,7 @@ export function ImageGallery({ imageUrls, thumbnailUrls, title }: ImageGalleryPr
               className={`cursor-pointer overflow-hidden rounded-lg ring-2 transition ${index === activeIndex ? 'ring-blue-600' : 'ring-transparent opacity-70 hover:opacity-100'}`}
               aria-label={`Xem ảnh ${index + 1}`}
             >
-              <img src={thumbnailUrls[index] ?? url} alt="" className="aspect-[3/2] w-full object-cover" />
+              <Tv3Image path={thumbnailUrls[index] ?? url} alt="" className="aspect-[3/2] w-full object-cover" />
             </button>
           ))}
         </div>

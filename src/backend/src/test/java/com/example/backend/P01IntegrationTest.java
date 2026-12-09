@@ -189,8 +189,11 @@ class P01IntegrationTest {
         when(storage.upload(any())).thenReturn(new ImageStorage.Asset("https://example.invalid/new", "new"));
         submissionService.update(created.id(), q, image(), null);
         assertThat(f.getScanPublicId()).isNotNull();
-        // Chỉ callback rollback của ảnh mới, không đăng ký xóa scan nguồn.
-        assertThat(org.springframework.transaction.support.TransactionSynchronizationManager.getSynchronizations()).hasSize(1);
+        // Kiểm tra hành vi cleanup sau rollback, độc lập với listener của module khác.
+        org.springframework.test.context.transaction.TestTransaction.flagForRollback();
+        org.springframework.test.context.transaction.TestTransaction.end();
+        verify(storage).delete("new");
+        verify(storage, never()).delete(f.getScanPublicId());
     }
     @Test void evidenceHttpUploadAndDeleteUseRealJwt() throws Exception {
         var s = submission();
