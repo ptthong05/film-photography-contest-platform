@@ -42,7 +42,7 @@ export function ScoringView({ submissionId, onSelectSubmission, onViewDetail, on
   const allSubmissions = submissions.data ?? [];
   const current =
     allSubmissions.find((item) => item.id === submissionId) ??
-    allSubmissions.find((item) => item.evaluationStatus !== 'FINALIZED') ??
+    allSubmissions.find((item) => item.evaluationStatus !== 'FINALIZED' && !item.resultPublished) ??
     allSubmissions[0];
   const currentId = current?.id ?? '';
 
@@ -139,6 +139,7 @@ export function ScoringView({ submissionId, onSelectSubmission, onViewDetail, on
               onSave={handleSave}
               roundEndDate={contest.currentRound?.endDate}
               contestId={contest.id}
+              isPublished={current.resultPublished || contest.isResultPublished}
             />
           ) : (
             <AsyncState

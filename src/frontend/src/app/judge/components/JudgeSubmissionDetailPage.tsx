@@ -98,7 +98,8 @@ export function JudgeSubmissionDetailPage({ submissionId, onBack, onStartScoring
   );
   const deadlineInfo = getJudgingDeadlineInfo(currentContest?.currentRound?.endDate);
   const isExpired = deadlineInfo.isExpired;
-  const canScore = submission && submission.evaluationStatus !== 'FINALIZED' && !isExpired;
+  const isPublishedLock = Boolean(submission && submission.evaluationStatus !== 'FINALIZED' && submission.resultPublished);
+  const canScore = submission && submission.evaluationStatus !== 'FINALIZED' && !isExpired && !isPublishedLock;
 
   return (
     <div className="space-y-6">
@@ -130,6 +131,11 @@ export function JudgeSubmissionDetailPage({ submissionId, onBack, onStartScoring
         </div>
 
         <div className="flex items-center gap-3">
+          {isPublishedLock && (
+            <span className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-bold text-slate-600">
+              <AlertCircle size={15} /> Cuộc thi đã công bố · phiếu bị khoá
+            </span>
+          )}
           {isExpired && (
             <span className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-bold text-rose-700">
               <AlertCircle size={15} /> Đã hết hạn chấm

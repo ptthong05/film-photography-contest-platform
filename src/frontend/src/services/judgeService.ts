@@ -285,6 +285,7 @@ function buildSubmission(base: (typeof mockSubmissions)[number]): AssignedSubmis
     evaluationStatus: evaluation?.status ?? 'NOT_STARTED',
     totalScore: evaluation?.status === 'FINALIZED' ? evaluation.totalScore : null,
     evaluatedAt: evaluation?.status === 'FINALIZED' ? evaluation.updatedAt : null,
+    resultPublished: false,
   };
 }
 
@@ -646,69 +647,26 @@ function getAllAssignedSubmissions(): AssignedSubmission[] {
   return result;
 }
 
-function loadStoredNotifications(): JudgeNotification[] {
-  const authUser = authService.getCurrentUser();
-  if (authUser) {
-    try {
-      const raw = localStorage.getItem(`judge_notifications_${authUser.id}`);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) return parsed;
-      }
-    } catch {}
-  }
-  return [];
-}
-
 export const judgeService = {
   /** GET /judge/me/profile */
   getProfile: async (): Promise<JudgeProfile> => {
-    try {
-      const profile = await request<JudgeProfile>('/judge/me/profile');
-      clearLegacyProfileStorage();
-      return profile;
-    } catch {
-      return loadStoredProfile();
-    }
+    const profile = await request<JudgeProfile>('/judge/me/profile');
+    clearLegacyProfileStorage();
+    return profile;
   },
 
   /** PUT /judge/me/profile — email, số điện thoại và vai trò do hệ thống quản lý nên không gửi lên */
   updateProfile: async (changes: JudgeProfileUpdate): Promise<JudgeProfile> => {
-    try {
-      const profile = await request<JudgeProfile>('/judge/me/profile', {
-        method: 'PUT',
-        body: JSON.stringify(changes),
-      });
-      syncAuthSession(profile);
-      return profile;
-    } catch {
-      const current = loadStoredProfile();
-      const updated: JudgeProfile = {
-        ...current,
-        fullName: changes.fullName !== undefined ? changes.fullName : current.fullName,
-        specialty: changes.specialty !== undefined ? changes.specialty : current.specialty,
-        bio: changes.bio !== undefined ? changes.bio : current.bio,
-        avatarUrl: changes.avatarUrl !== undefined ? changes.avatarUrl : current.avatarUrl,
-      };
-      try {
-        localStorage.setItem(JUDGE_PROFILE_STORAGE_KEY, JSON.stringify(updated));
-        if (changes.avatarUrl !== undefined) {
-          localStorage.setItem('judge_avatar', changes.avatarUrl);
-        }
-      } catch {}
-      syncAuthSession(updated);
-      return updated;
-    }
+    const profile = await request<JudgeProfile>('/judge/me/profile', {
+      method: 'PUT',
+      body: JSON.stringify(changes),
+    });
+    syncAuthSession(profile);
+    return profile;
   },
 
   /** GET /judge/me/evaluations — toàn bộ phiếu chấm của giám khảo đang đăng nhập */
-  getEvaluations: async (): Promise<Evaluation[]> => {
-    try {
-      return await request<Evaluation[]>('/judge/me/evaluations');
-    } catch {
-      return loadStoredEvaluations();
-    }
-  },
+  getEvaluations: (): Promise<Evaluation[]> => request<Evaluation[]>('/judge/me/evaluations'),
 
   /** Tổng hợp từ 3 API chấm thi; backend chưa có endpoint thống kê riêng */
   getStats: async (): Promise<JudgeStats> => {
@@ -719,7 +677,8 @@ export const judgeService = {
     ]);
     return {
       assignedContests: contests.filter((item) => item.status !== 'COMPLETED').length,
-      pendingSubmissions: submissions.filter((item) => item.evaluationStatus !== 'FINALIZED').length,
+      // Bài của cuộc thi đã công bố bị khoá nên không còn tính là cần chấm
+      pendingSubmissions: submissions.filter((item) => item.evaluationStatus !== 'FINALIZED' && !item.resultPublished).length,
       evaluatedSubmissions: submissions.filter((item) => item.evaluationStatus === 'FINALIZED').length,
       awaitingNextRound: evaluations.filter((item) => item.status === 'FINALIZED' && item.recommendNextRound).length,
     };
@@ -727,160 +686,80 @@ export const judgeService = {
 
   /** GET /judge/me/contests */
   getContests: async (): Promise<JudgeContest[]> => {
-    try {
-      const contests = await request<ApiJudgeContest[]>('/judge/me/contests');
-      return contests.map(toJudgeContest);
-    } catch {
-      return getAssignedContestsForJudge();
-    }
+    const contests = await request<ApiJudgeContest[]>('/judge/me/contests');
+    return contests.map(toJudgeContest);
   },
 
   /** GET /judge/me/submissions — backend chỉ trả các bài thuộc phạm vi được phân công (BR-006) */
   getAssignedSubmissions: async (): Promise<AssignedSubmission[]> => {
-    try {
-      const submissions = await request<ApiAssignedSubmission[]>('/judge/me/submissions');
-      return submissions.map(toAssignedSubmission);
-    } catch {
-      return getAllAssignedSubmissions();
-    }
+    const submissions = await request<ApiAssignedSubmission[]>('/judge/me/submissions');
+    return submissions.map(toAssignedSubmission);
   },
 
   /** GET /judge/me/submissions/{submissionId} — bài ngoài phạm vi trả 404 */
   getSubmission: async (submissionId: string): Promise<AssignedSubmission> => {
-    try {
-      const submission = await request<ApiAssignedSubmission>(
-        `/judge/me/submissions/${encodeURIComponent(submissionId)}`,
-      );
-      return toAssignedSubmission(submission);
-    } catch {
-      const all = getAllAssignedSubmissions();
-      const found = all.find((item) => item.id === submissionId);
-      if (!found) throw new Error('Không tìm thấy bài dự thi');
-      return found;
-    }
+    const submission = await request<ApiAssignedSubmission>(
+      `/judge/me/submissions/${encodeURIComponent(submissionId)}`,
+    );
+    return toAssignedSubmission(submission);
   },
 
   /** GET /judge/me/submissions/{submissionId}/evaluation — chưa chấm thì backend trả body rỗng (null) */
-  getEvaluation: async (submissionId: string): Promise<Evaluation | null> => {
-    try {
-      return await request<Evaluation | null>(`/judge/me/submissions/${encodeURIComponent(submissionId)}/evaluation`);
-    } catch {
-      const all = loadStoredEvaluations();
-      return all.find((item) => item.submissionId === submissionId) ?? null;
-    }
-  },
+  getEvaluation: (submissionId: string): Promise<Evaluation | null> =>
+    request<Evaluation | null>(`/judge/me/submissions/${encodeURIComponent(submissionId)}/evaluation`),
 
   /**
    * PUT /judge/me/submissions/{submissionId}/evaluation
    * Backend kiểm tra điểm theo tiêu chí, hạn chấm của vòng; phiếu đã gửi chính thức bị khóa (409).
    */
   saveEvaluation: async (submissionId: string, body: EvaluationRequest): Promise<Evaluation> => {
-    try {
-      const evaluation = await request<Evaluation>(
-        `/judge/me/submissions/${encodeURIComponent(submissionId)}/evaluation`,
-        { method: 'PUT', body: JSON.stringify(body) },
-      );
-      notifyJudgingUpdated();
-      return evaluation;
-    } catch {
-      const all = loadStoredEvaluations();
-      const existing = all.find((item) => item.submissionId === submissionId);
-      const isFinal = Boolean(body.isFinal);
-      const updated: Evaluation = {
-        submissionId,
-        roundId: existing?.roundId || 'rd-default',
-        status: isFinal ? 'FINALIZED' : 'DRAFT',
-        totalScore: body.scores.length > 0
-          ? body.scores.reduce((sum, s) => sum + s.score, 0) / body.scores.length
-          : null,
-        scores: body.scores,
-        comment: body.comment || '',
-        recommendNextRound: Boolean(body.recommendNextRound),
-        updatedAt: new Date().toISOString(),
-      };
-      const filtered = all.filter((item) => item.submissionId !== submissionId);
-      filtered.push(updated);
-      saveStoredEvaluations(filtered);
-      notifyJudgingUpdated();
-      return updated;
-    }
+    const evaluation = await request<Evaluation>(
+      `/judge/me/submissions/${encodeURIComponent(submissionId)}/evaluation`,
+      { method: 'PUT', body: JSON.stringify(body) },
+    );
+    notifyJudgingUpdated();
+    return evaluation;
   },
 
   /** GET /judge/me/submissions/{submissionId}/evaluation-history — các phiếu đã chốt qua từng vòng */
-  getEvaluationHistory: async (submissionId: string): Promise<EvaluationHistoryItem[]> => {
-    try {
-      return await request<EvaluationHistoryItem[]>(
-        `/judge/me/submissions/${encodeURIComponent(submissionId)}/evaluation-history`,
-      );
-    } catch {
-      return [];
-    }
-  },
+  getEvaluationHistory: (submissionId: string): Promise<EvaluationHistoryItem[]> =>
+    request<EvaluationHistoryItem[]>(
+      `/judge/me/submissions/${encodeURIComponent(submissionId)}/evaluation-history`,
+    ),
 
   /** GET /contests/{contestId}/results — rỗng khi Ban tổ chức chưa công bố (BR-008) */
   getContestResults: async (contestId: string): Promise<ContestResultEntry[]> => {
-    try {
-      const results = await request<PublishedResult[]>(`/contests/${encodeURIComponent(contestId)}/results`);
-      return results.map((item) => ({
-        rank: item.ranking,
-        submissionTitle: item.title,
-        authorName: item.authorName ?? 'Thí sinh',
-        averageScore: item.averageScore,
-        award: item.prizeRank ? PRIZE_LABELS[item.prizeRank] : null,
-      }));
-    } catch {
-      return [];
-    }
+    const results = await request<PublishedResult[]>(`/contests/${encodeURIComponent(contestId)}/results`);
+    return results.map((item) => ({
+      rank: item.ranking,
+      submissionTitle: item.title,
+      authorName: item.authorName ?? 'Thí sinh',
+      averageScore: item.averageScore,
+      award: item.prizeRank ? PRIZE_LABELS[item.prizeRank] : null,
+    }));
   },
 
   /** GET /results/awards — Kho dữ liệu: tác phẩm đạt giải, năm mới nhất trước */
   getAwardArchive: async (): Promise<AwardArchiveItem[]> => {
-    try {
-      const items = await request<ApiAwardArchiveItem[]>('/results/awards');
-      return items.map((item) => ({ ...item, metadata: toFilmMetadata(item.metadata) }));
-    } catch {
-      return [];
-    }
+    const items = await request<ApiAwardArchiveItem[]>('/results/awards');
+    return items.map((item) => ({ ...item, metadata: toFilmMetadata(item.metadata) }));
   },
 
   /** GET /judge/me/notifications — 50 thông báo mới nhất, mới nhất trước */
-  getNotifications: async (): Promise<JudgeNotification[]> => {
-    try {
-      return await request<JudgeNotification[]>('/judge/me/notifications');
-    } catch {
-      return loadStoredNotifications();
-    }
-  },
+  getNotifications: (): Promise<JudgeNotification[]> => request<JudgeNotification[]>('/judge/me/notifications'),
 
   /** PATCH /judge/me/notifications/read-all */
   markAllNotificationsRead: async (): Promise<void> => {
-    try {
-      await request<void>('/judge/me/notifications/read-all', { method: 'PATCH' });
-    } catch {
-      const authUser = authService.getCurrentUser();
-      if (authUser) {
-        localStorage.removeItem(`judge_notifications_${authUser.id}`);
-      }
-    }
+    await request<void>('/judge/me/notifications/read-all', { method: 'PATCH' });
     notifyNotificationsChanged();
   },
 
   /** PATCH /judge/me/notifications/{id}/read */
   markNotificationRead: async (notificationId: string): Promise<void> => {
-    try {
-      await request<JudgeNotification>(
-        `/judge/me/notifications/${encodeURIComponent(notificationId)}/read`,
-        { method: 'PATCH' },
-      );
-    } catch {
-      const authUser = authService.getCurrentUser();
-      if (authUser) {
-        const list = loadStoredNotifications().map((item) =>
-          item.id === notificationId ? { ...item, isRead: true } : item,
-        );
-        localStorage.setItem(`judge_notifications_${authUser.id}`, JSON.stringify(list));
-      }
-    }
+    await request<JudgeNotification>(
+      `/judge/me/notifications/${encodeURIComponent(notificationId)}/read`,
+      { method: 'PATCH' },
+    );
     notifyNotificationsChanged();
   },
 };

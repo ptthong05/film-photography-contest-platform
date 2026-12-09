@@ -42,6 +42,8 @@ export function SubmissionTable({ submissions, startIndex, onStartScoring, onVie
             const isFinalized = submission.evaluationStatus === 'FINALIZED';
             const deadline = contestDeadlines?.get(submission.contestId);
             const isExpired = !isFinalized && isJudgingExpired(deadline);
+            // Cuộc thi đã công bố kết quả: phiếu bị khoá, chỉ còn xem
+            const isPublishedLock = !isFinalized && submission.resultPublished;
             return (
               <tr key={submission.id} className="hover:bg-slate-50">
                 <td className="px-3 py-3 text-slate-500">{startIndex + index + 1}</td>
@@ -63,11 +65,22 @@ export function SubmissionTable({ submissions, startIndex, onStartScoring, onVie
                 </td>
                 <td className="px-3 py-3 text-slate-600">{formatDate(submission.submittedAt)}</td>
                 <td className="px-3 py-3">
-                  <StatusBadge kind="evaluation" status={submission.evaluationStatus} />
+                  {isPublishedLock
+                    ? <StatusBadge kind="custom" label="Đã công bố · khoá" tone="slate" />
+                    : <StatusBadge kind="evaluation" status={submission.evaluationStatus} />}
                 </td>
                 <td className="px-3 py-3">
                   <div className="flex items-center justify-center gap-1">
-                    {isExpired ? (
+                    {isPublishedLock ? (
+                      <button
+                        type="button"
+                        onClick={() => onViewDetail(submission.id)}
+                        className="judge-btn-outline w-28 py-1.5 text-xs text-slate-600"
+                        title="Cuộc thi đã công bố kết quả, không chấm thêm được"
+                      >
+                        Xem
+                      </button>
+                    ) : isExpired ? (
                       <button
                         type="button"
                         onClick={() => onViewDetail(submission.id)}
@@ -102,7 +115,7 @@ export function SubmissionTable({ submissions, startIndex, onStartScoring, onVie
                             <button type="button" role="menuitem" onClick={() => handleMenuAction(onViewDetail, submission.id)} className="flex w-full cursor-pointer items-center gap-2 px-3 py-2 text-sm text-slate-700 hover:bg-slate-50">
                               <Eye className="h-4 w-4" /> Xem chi tiết
                             </button>
-                            {!isFinalized && !isExpired && (
+                            {!isFinalized && !isExpired && !isPublishedLock && (
                               <button type="button" role="menuitem" onClick={() => handleMenuAction(onStartScoring, submission.id)} className="flex w-full cursor-pointer items-center gap-2 px-3 py-2 text-sm text-slate-700 hover:bg-slate-50">
                                 <PenLine className="h-4 w-4" /> Chấm điểm
                               </button>

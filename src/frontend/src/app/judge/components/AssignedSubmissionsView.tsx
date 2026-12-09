@@ -20,7 +20,7 @@ type StatusTab = 'ALL' | 'PENDING' | 'FINALIZED';
 
 const TABS: { value: StatusTab; label: string; match: (item: AssignedSubmission) => boolean }[] = [
   { value: 'ALL', label: 'Tất cả', match: () => true },
-  { value: 'PENDING', label: 'Chưa chấm', match: (item) => item.evaluationStatus !== 'FINALIZED' },
+  { value: 'PENDING', label: 'Chưa chấm', match: (item) => item.evaluationStatus !== 'FINALIZED' && !item.resultPublished },
   { value: 'FINALIZED', label: 'Đã chấm', match: (item) => item.evaluationStatus === 'FINALIZED' },
 ];
 

@@ -75,6 +75,8 @@ export interface AssignedSubmission {
   evaluationStatus: EvaluationStatus;
   totalScore: number | null;
   evaluatedAt: string | null;
+  /** Cuộc thi đang công bố kết quả: phiếu bị khoá, không chấm/sửa được cho tới khi ban tổ chức thu hồi */
+  resultPublished: boolean;
 }
 
 export interface CriterionScore {

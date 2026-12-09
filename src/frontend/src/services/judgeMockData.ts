@@ -187,7 +187,7 @@ const SUBMISSION_SEEDS: SubmissionSeed[] = [
   },
 ];
 
-export const mockSubmissions: Omit<AssignedSubmission, 'evaluationStatus' | 'totalScore' | 'evaluatedAt'>[] =
+export const mockSubmissions: Omit<AssignedSubmission, 'evaluationStatus' | 'totalScore' | 'evaluatedAt' | 'resultPublished'>[] =
   SUBMISSION_SEEDS.map((seed) => {
     const contest = mockContests.find((item) => item.id === seed.contestId);
     return {

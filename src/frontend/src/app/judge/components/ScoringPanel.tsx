@@ -18,6 +18,8 @@ interface ScoringPanelProps {
   onSave: (request: EvaluationRequest) => Promise<void>;
   roundEndDate?: string | null;
   contestId?: string;
+  /** Cuộc thi đang công bố kết quả: khoá phiếu */
+  isPublished?: boolean;
 }
 
 function toScoreMap(criteria: JudgingCriterion[], evaluation: Evaluation | null): ScoreMap {
@@ -30,7 +32,7 @@ function toScoreMap(criteria: JudgingCriterion[], evaluation: Evaluation | null)
 }
 
 /** Parent phải truyền key theo submission để state được khởi tạo lại khi chuyển bài. */
-export function ScoringPanel({ criteria, evaluation, onSave, roundEndDate, contestId }: ScoringPanelProps) {
+export function ScoringPanel({ criteria, evaluation, onSave, roundEndDate, contestId, isPublished = false }: ScoringPanelProps) {
   const [scores, setScores] = useState<ScoreMap>(() => toScoreMap(criteria, evaluation));
   const [comment, setComment] = useState(evaluation?.comment ?? '');
   const [recommendNextRound, setRecommendNextRound] = useState(evaluation?.recommendNextRound ?? false);
@@ -39,7 +41,7 @@ export function ScoringPanel({ criteria, evaluation, onSave, roundEndDate, conte
 
   const deadlineInfo = getJudgingDeadlineInfo(roundEndDate, contestId);
   const isExpired = deadlineInfo.isExpired;
-  const isLocked = evaluation?.status === 'FINALIZED' || isExpired;
+  const isLocked = evaluation?.status === 'FINALIZED' || isExpired || isPublished;
   const scoreList = criteria.flatMap((criterion) => {
     const score = scores[criterion.id];
     return score === null || score === undefined ? [] : [{ criterionId: criterion.id, score }];
@@ -146,7 +148,12 @@ export function ScoringPanel({ criteria, evaluation, onSave, roundEndDate, conte
         Đánh dấu vào vòng tiếp theo
       </label>
 
-      {isExpired ? (
+      {isPublished && evaluation?.status !== 'FINALIZED' ? (
+        <p className="mt-auto flex items-center gap-2 rounded-lg bg-slate-100 px-3 py-3 text-sm text-slate-600">
+          <Lock className="h-4 w-4 shrink-0" />
+          Cuộc thi đã công bố kết quả nên phiếu chấm bị khoá. Ban tổ chức cần thu hồi công bố nếu muốn chấm tiếp.
+        </p>
+      ) : isExpired ? (
         <div className="mt-auto space-y-2 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">
           <div className="flex items-center gap-2 font-semibold">
             <AlertCircle className="h-5 w-5 shrink-0 text-rose-600" />
