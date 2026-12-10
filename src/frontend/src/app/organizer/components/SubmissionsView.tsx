@@ -1,3 +1,4 @@
+import { Tv3Image } from '../../../components/Tv3Image';
 import { useEffect, useMemo, useState } from "react";
 import { Check, ChevronLeft, ChevronRight, Eye, FileImage, Filter, Search, X } from "lucide-react";
 import { StateMessage } from "../../../components/StateMessage";
@@ -166,15 +167,15 @@ export function SubmissionsView({ onNavigate }: OrganizerViewProps) {
                 {visibleRows.map((submission) => {
                   const status = statusOf(submission);
                   const imgUrl = submission.imageUrl || submission.thumbnailUrls?.[0] || submission.imageUrls?.[0];
-                  const hasCustomImg = imgUrl && (imgUrl.startsWith("data:image") || imgUrl.startsWith("http"));
+                  const hasCustomImg = imgUrl && (imgUrl.startsWith("data:image") || imgUrl.startsWith("http") || imgUrl.startsWith("/api/"));
 
                   return (
                     <tr key={submission.id} className="align-middle hover:bg-blue-50/30">
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-3">
                           {hasCustomImg ? (
-                            <img
-                              src={imgUrl}
+                            <Tv3Image
+                              path={imgUrl}
                               alt={submission.title}
                               className="h-[68px] w-20 shrink-0 rounded-lg object-cover shadow-sm border border-slate-200"
                             />

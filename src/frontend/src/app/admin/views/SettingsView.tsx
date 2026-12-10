@@ -1,3 +1,4 @@
+import { MasterDataPanel } from './MasterDataPanel';
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import {
   AlertTriangle, Bell, CheckCircle2, Download, KeyRound,
@@ -252,6 +253,7 @@ export function SettingsView({ onNavigate }: SettingsViewProps) {
 
   return (
     <section className="relative space-y-5" aria-label="Cài đặt hệ thống của quản trị viên">
+      <MasterDataPanel />
       <Toast toast={toast} onClose={() => setToast(null)} />
 
       <div className="rounded-xl border border-slate-200 bg-white px-4 pt-1 shadow-sm sm:px-6">

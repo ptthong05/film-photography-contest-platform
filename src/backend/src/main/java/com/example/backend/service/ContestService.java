@@ -12,6 +12,9 @@ import com.example.backend.dto.ContestResponse;
 import com.example.backend.entity.Category;
 import com.example.backend.entity.Contest;
 import com.example.backend.enums.ContestStatus;
+import com.example.backend.enums.Role;
+import com.example.backend.exception.Tv3Exception;
+import com.example.backend.security.AuthenticatedUser;
 import com.example.backend.exception.ResourceNotFoundException;
 import com.example.backend.repository.CategoryRepository;
 import com.example.backend.repository.ContestRegistrationRepository;
@@ -62,18 +65,13 @@ public class ContestService {
         return syncStatusAndToResponse(contest);
     }
 
-    public ContestResponse createContest(ContestRequest request) {
-        return createContest(request, null);
-    }
-
-    public ContestResponse createContest(ContestRequest request, String createdById) {
+    public ContestResponse createContest(ContestRequest request, AuthenticatedUser actor) {
+        requireOrganizer(actor);
         validateContestDates(request);
 
         Contest contest = new Contest();
+        contest.setCreatedById(actor.id());
         mapRequestToEntity(request, contest);
-        if (createdById != null && !createdById.isBlank()) {
-            contest.setCreatedById(createdById);
-        }
 
         ContestStatus computedStatus = calculateRealtimeStatus(request.getStartDate(), request.getEndDate());
         contest.setStatus(request.getStatus() != null ? request.getStatus() : computedStatus);
@@ -82,10 +80,11 @@ public class ContestService {
         return toResponse(saved);
     }
 
-    public ContestResponse updateContest(Long id, ContestRequest request) {
+    public ContestResponse updateContest(Long id, ContestRequest request, AuthenticatedUser actor) {
         Contest contest = contestRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy cuộc thi với id: " + id));
 
+        requireManager(contest, actor);
         validateContestDates(request);
         mapRequestToEntity(request, contest);
 
@@ -99,10 +98,24 @@ public class ContestService {
         return toResponse(updated);
     }
 
-    public void deleteContest(Long id) {
+    public void deleteContest(Long id, AuthenticatedUser actor) {
         Contest contest = contestRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy cuộc thi với id: " + id));
+        requireManager(contest, actor);
         contestRepository.delete(contest);
+    }
+
+    static void requireManager(Contest contest, AuthenticatedUser actor) {
+        requireOrganizer(actor);
+        if (actor.role() != Role.ADMIN && !actor.id().equals(contest.getCreatedById())) {
+            throw new Tv3Exception(403, "Bạn không có quyền quản lý cuộc thi này");
+        }
+    }
+
+    private static void requireOrganizer(AuthenticatedUser actor) {
+        if (actor == null || (actor.role() != Role.ORGANIZER && actor.role() != Role.ADMIN)) {
+            throw new Tv3Exception(403, "Bạn không có quyền quản lý cuộc thi");
+        }
     }
 
     private void validateContestDates(ContestRequest request) {

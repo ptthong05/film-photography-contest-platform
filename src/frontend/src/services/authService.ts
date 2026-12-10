@@ -19,7 +19,7 @@ export const AUTH_USER_KEY = 'filmcontest_auth_user';
 export const AUTH_TOKEN_KEY = 'filmcontest_access_token';
 export const AUTH_REFRESH_TOKEN_KEY = 'filmcontest_refresh_token';
 
-const BACKEND_BASE_URL = 'http://localhost:8081';
+const AUTH_API_URL = (import.meta.env.VITE_API_URL ?? 'http://localhost:8081/api').replace(/\/$/, '');
 
 /**
  * Kiểm tra mật khẩu mạnh theo yêu cầu:
@@ -137,7 +137,7 @@ export const authService = {
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 2500);
 
-      const response = await fetch(`${BACKEND_BASE_URL}/api/auth/register`, {
+      const response = await fetch(`${AUTH_API_URL}/auth/register`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -236,7 +236,7 @@ export const authService = {
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 2000);
 
-      const response = await fetch(`${BACKEND_BASE_URL}/api/auth/login`, {
+      const response = await fetch(`${AUTH_API_URL}/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -342,7 +342,7 @@ export const authService = {
 
     try {
       const token = this.getToken();
-      const response = await fetch(`${BACKEND_BASE_URL}/api/auth/change-password`, {
+      const response = await fetch(`${AUTH_API_URL}/auth/change-password`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -399,7 +399,7 @@ export const authService = {
     // 1. Gửi lên Backend để cập nhật trong CSDL MySQL thật
     try {
       const token = this.getToken();
-      await fetch(`${BACKEND_BASE_URL}/api/auth/update-profile`, {
+      await fetch(`${AUTH_API_URL}/auth/update-profile`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

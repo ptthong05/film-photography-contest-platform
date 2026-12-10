@@ -5,6 +5,7 @@ import { Sidebar } from './components/Sidebar';
 import { DashboardTab } from './components/DashboardTab';
 import { ContestsTab } from './components/ContestsTab';
 import { ProfileTab } from './components/ProfileTab';
+import { PortfolioTab } from './components/PortfolioTab';
 import { FilmRollTab } from './components/FilmRollTab';
 import { SubmitEntryForm } from './components/SubmitEntryForm';
 import { MyEntriesList } from './components/MyEntriesList';
@@ -45,6 +46,7 @@ const PARTICIPANT_PAGE_INFO: Record<string, { title: string; subtitle: string }>
     title: 'Quản lý cuộn phim',
     subtitle: 'Quản lý Film Roll & Frame cho tác phẩm dự thi',
   },
+  portfolio: { title: 'Portfolio', subtitle: 'Quản lý bộ sưu tập ảnh phim' },
   'my-entries': {
     title: 'Bài dự thi của tôi',
     subtitle: 'Theo dõi tình trạng phê duyệt và điểm số của các tác phẩm',
@@ -65,7 +67,7 @@ export default function ParticipantPage({ onGoHome }: ParticipantPageProps) {
   const [activeTab, setActiveTabState] = useState<string>(() => {
     if (typeof window !== 'undefined') {
       const saved = localStorage.getItem(PARTICIPANT_TAB_KEY);
-      const valid = ['dashboard', 'contests', 'my-registrations', 'profile', 'film-roll', 'submit', 'my-entries', 'results'];
+      const valid = ['dashboard', 'contests', 'my-registrations', 'profile', 'film-roll', 'portfolio', 'submit', 'my-entries', 'results'];
       if (saved && valid.includes(saved)) return saved;
     }
     return 'dashboard';
@@ -134,8 +136,8 @@ export default function ParticipantPage({ onGoHome }: ParticipantPageProps) {
       return [];
     }
   });
+  const [registrationError, setRegistrationError] = useState('');
 
-  // === [TV2 - BẮT ĐẦU PHẦN THÊM MỚI] Tải danh sách cuộc thi đã đăng ký từ máy chủ ===
   useEffect(() => {
     const loadRegistrations = () => {
       const authUser = authService.getCurrentUser() as { id?: number | string } | null;
@@ -222,13 +224,11 @@ export default function ParticipantPage({ onGoHome }: ParticipantPageProps) {
   }, [isMobileMenuOpen]);
 
   const handleToggleRegister = (contestId: string) => {
+    setRegistrationError('');
     const isAlreadyRegistered = registeredContestIds.includes(contestId);
-    let updated: string[] = [];
-    if (isAlreadyRegistered) {
-      updated = registeredContestIds.filter((id) => id !== contestId);
-    } else {
-      updated = [...registeredContestIds, contestId];
-    }
+    const updated = isAlreadyRegistered
+      ? registeredContestIds.filter((id) => id !== contestId)
+      : [...registeredContestIds, contestId];
     setRegisteredContestIds(updated);
     localStorage.setItem(participantStorageKey('participant_registered_contests'), JSON.stringify(updated));
     localStorage.setItem(participantStorageKey('participant_registrations'), JSON.stringify(updated));
@@ -349,7 +349,9 @@ export default function ParticipantPage({ onGoHome }: ParticipantPageProps) {
 
           {activeTab === 'profile' && <ProfileTab />}
 
+          {registrationError && (activeTab === 'contests' || activeTab === 'my-registrations') && <p role="alert" className="rounded bg-red-50 p-3 text-red-700">{registrationError}</p>}
           {activeTab === 'film-roll' && <FilmRollTab />}
+          {activeTab === 'portfolio' && <PortfolioTab />}
 
           {activeTab === 'submit' && (
             <SubmitEntryForm

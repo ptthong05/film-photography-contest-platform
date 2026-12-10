@@ -19,6 +19,8 @@ import com.example.backend.enums.RegistrationStatus;
 import com.example.backend.service.ContestRegistrationService;
 
 import jakarta.validation.Valid;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import com.example.backend.security.AuthenticatedUser;
 
 @RestController
 @RequestMapping("/api/registrations")
@@ -31,27 +33,27 @@ public class ContestRegistrationController {
     }
 
     @PostMapping
-    public ResponseEntity<RegistrationResponse> registerForContest(@Valid @RequestBody RegistrationRequest request) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(registrationService.registerForContest(request));
+    public ResponseEntity<RegistrationResponse> registerForContest(@Valid @RequestBody RegistrationRequest request, @AuthenticationPrincipal AuthenticatedUser actor) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(registrationService.registerForContest(request, actor));
     }
 
     @GetMapping("/contest/{contestId}")
     public ResponseEntity<List<RegistrationResponse>> getRegistrationsByContest(
             @PathVariable Long contestId,
-            @RequestParam(required = false) RegistrationStatus status) {
-        return ResponseEntity.ok(registrationService.getRegistrationsByContest(contestId, status));
+            @RequestParam(required = false) RegistrationStatus status, @AuthenticationPrincipal AuthenticatedUser actor) {
+        return ResponseEntity.ok(registrationService.getRegistrationsByContest(contestId, status, actor));
     }
 
     @GetMapping("/user/{userId}")
-    public ResponseEntity<List<RegistrationResponse>> getRegistrationsByUser(@PathVariable String userId) {
-        return ResponseEntity.ok(registrationService.getRegistrationsByUser(userId));
+    public ResponseEntity<List<RegistrationResponse>> getRegistrationsByUser(@PathVariable String userId, @AuthenticationPrincipal AuthenticatedUser actor) {
+        return ResponseEntity.ok(registrationService.getRegistrationsByUser(userId, actor));
     }
 
     @PatchMapping("/{id}/review")
     public ResponseEntity<RegistrationResponse> reviewRegistration(
             @PathVariable Long id,
             @RequestParam RegistrationStatus status,
-            @RequestParam(required = false) String note) {
-        return ResponseEntity.ok(registrationService.reviewRegistration(id, status, note));
+            @RequestParam(required = false) String note, @AuthenticationPrincipal AuthenticatedUser actor) {
+        return ResponseEntity.ok(registrationService.reviewRegistration(id, status, note, actor));
     }
 }

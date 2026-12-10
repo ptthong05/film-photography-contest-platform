@@ -35,6 +35,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'my-registrations', label: 'Đăng ký của tôi', icon: ClipboardList },
   { id: 'submit', label: 'Nộp ảnh dự thi', icon: Camera },
   { id: 'film-roll', label: 'Quản lý cuộn phim', icon: Film },
+  { id: 'portfolio', label: 'Portfolio', icon: Images },
   { id: 'my-entries', label: 'Bài dự thi của tôi', icon: Images },
   { id: 'results', label: 'Kết quả & Giải thưởng', icon: Medal },
   { id: 'profile', label: 'Hồ sơ cá nhân', icon: CircleUser },
