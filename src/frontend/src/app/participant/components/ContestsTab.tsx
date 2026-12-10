@@ -15,15 +15,12 @@ import {
   Clock,
 } from 'lucide-react';
 import {
-  getUnifiedParticipantContests,
+  toParticipantContest,
   type ParticipantContest,
 } from '../../../services/unifiedContestService';
 import { isSubmissionDeadlinePassed } from '../../../services/contestSyncService';
 import { ParticipantContestDetailPage } from './ParticipantContestDetailPage';
-// === [TV2 - BẮT ĐẦU PHẦN THÊM MỚI] Nhập dịch vụ gọi dữ liệu thật từ máy chủ ===
 import { contestService } from '../../../services/contestService';
-import { formatDate } from '../../../utils/formatDate';
-// === [TV2 - KẾT THÚC PHẦN THÊM MỚI] ===
 
 export type ContestItem = ParticipantContest;
 
@@ -40,14 +37,13 @@ export function ContestsTab({
   onNavigateSubmit,
   filterRegisteredOnly = false,
 }: ContestsTabProps) {
-  const [contests, setContests] = useState<ParticipantContest[]>(() =>
-    getUnifiedParticipantContests()
-  );
+  const [contests, setContests] = useState<ParticipantContest[]>([]);
   const [selectedContest, setSelectedContest] = useState<ParticipantContest | null>(null);
-  const [filterTab, setFilterTab] = useState<'Tất cả' | 'Đang diễn ra' | 'Sắp diễn ra' | 'Đã kết thúc'>('Tất cả');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [statusFilter, setStatusFilter] = useState<
+    'Tất cả' | 'Đang diễn ra' | 'Sắp diễn ra' | 'Đã kết thúc'
+  >('Tất cả');
 
-  // === [TV2 - BẮT ĐẦU PHẦN THÊM MỚI] Tải danh sách cuộc thi thật từ cơ sở dữ liệu ===
   useEffect(() => {
     let isMounted = true;
 
@@ -55,100 +51,25 @@ export function ContestsTab({
       contestService
         .getContests()
         .then((serverList) => {
-          if (!isMounted || !Array.isArray(serverList) || serverList.length === 0) return;
-
-          const mapped: ParticipantContest[] = serverList.map((c, index) => {
-            const statusVi: ParticipantContest['status'] =
-              c.status === 'ENDED'
-                ? 'Đã kết thúc'
-                : c.startDate &&
-                  c.endDate &&
-                  new Date(c.startDate) <= new Date() &&
-                  new Date() <= new Date(c.endDate)
-                ? 'Đang diễn ra'
-                : c.status === 'UPCOMING'
-                ? 'Sắp diễn ra'
-                : 'Đang diễn ra';
-
-            const pList =
-              c.prizes && c.prizes.length > 0
-                ? c.prizes
-                : [
-                    { name: 'Giải Nhất', reward: '25.000.000 VNĐ' },
-                    { name: 'Giải Nhì', reward: '12.000.000 VNĐ' },
-                    { name: 'Giải Ba', reward: '6.000.000 VNĐ' },
-                    { name: 'Giải Khuyến Khích', reward: '2.000.000 VNĐ' },
-                  ];
-
-            return {
-              id: c.id,
-              title: c.name,
-              category: (c.tags && c.tags.length > 0 ? c.tags.join(' • ') : 'NHIẾP ẢNH PHIM').toUpperCase(),
-              dateRange: `${formatDate(c.startDate)} - ${formatDate(c.endDate)}`,
-              startDate: c.startDate,
-              endDate: c.endDate,
-              participantsCount: c.participantCount || 250 + index * 37,
-              submissionsCount: c.submissionCount || 120 + index * 24,
-              bannerUrl:
-                c.image ||
-                'https://images.unsplash.com/photo-1540555700478-4be289fbecef?q=85&w=1000&auto=format&fit=crop',
-              status: statusVi,
-              rawStatus: c.status,
-              description:
-                c.description ||
-                'Cuộc thi nhiếp ảnh phim nhựa quy mô toàn quốc, tìm kiếm những khoảnh khắc chân thực qua cuộn phim truyền thống.',
-              rules: [
-                'Tác phẩm bắt buộc phải được chụp bằng máy ảnh phim truyền thống (35mm, 120mm, khổ lớn).',
-                'Không chấp nhận ảnh kỹ thuật số hoặc ảnh giả lập phim qua phần mềm chỉnh sửa.',
-              ],
-              prizes: {
-                first: pList[0]?.reward || '25.000.000 VNĐ',
-                second: pList[1]?.reward || '12.000.000 VNĐ',
-                third: pList[2]?.reward || '6.000.000 VNĐ',
-                consolation: pList[3]?.reward || '2.000.000 VNĐ',
-              },
-              prizesList: pList,
-              judgeNames: c.judgeNames ?? [],
-              technicalRequirements:
-                'Ảnh quét độ phân giải tối thiểu 300 DPI, giữ nguyên hạt phim và thông số quang học gốc.',
-              judgingCriteria: [
-                'Bố cục và góc nhìn nghệ thuật (25%)',
-                'Xử lý ánh sáng và độ tương phản tự nhiên (25%)',
-                'Nội dung thông điệp truyền tải (25%)',
-                'Kỹ thuật tráng phim và độ tinh xảo hạt ảnh (25%)',
-              ],
-              organizer: c.organizer || 'FilmContest Studio',
-            };
-          });
-
-          setContests(mapped);
+          if (!isMounted || !Array.isArray(serverList)) return;
+          setContests(serverList.map(toParticipantContest));
         })
         .catch(() => {
-          // Giữ danh sách dự phòng cục bộ nếu máy chủ chưa khởi động
+          if (isMounted) setContests([]);
         });
     };
 
     loadServerContests();
     window.addEventListener('filmcontest:contests-updated', loadServerContests);
+    window.addEventListener('contestRegistrationChanged', loadServerContests);
+    window.addEventListener('assignmentChanged', loadServerContests);
+    window.addEventListener('storage', loadServerContests);
     return () => {
       isMounted = false;
       window.removeEventListener('filmcontest:contests-updated', loadServerContests);
-    };
-  }, []);
-  // === [TV2 - KẾT THÚC PHẦN THÊM MỚI] ===
-
-  // Lắng nghe sự kiện cài đặt cuộc thi hoặc phân công thay đổi từ Organizer/Admin
-  useEffect(() => {
-    const refreshContests = () => {
-      setContests(getUnifiedParticipantContests());
-    };
-    window.addEventListener('contestRegistrationChanged', refreshContests);
-    window.addEventListener('assignmentChanged', refreshContests);
-    window.addEventListener('storage', refreshContests);
-    return () => {
-      window.removeEventListener('contestRegistrationChanged', refreshContests);
-      window.removeEventListener('assignmentChanged', refreshContests);
-      window.removeEventListener('storage', refreshContests);
+      window.removeEventListener('contestRegistrationChanged', loadServerContests);
+      window.removeEventListener('assignmentChanged', loadServerContests);
+      window.removeEventListener('storage', loadServerContests);
     };
   }, []);
 
@@ -183,10 +104,10 @@ export function ContestsTab({
     ? contests.filter((item) => registeredIds.includes(item.id))
     : contests;
 
-  const filteredContests = baseContests.filter((item) => {
-    if (filterTab === 'Tất cả') return true;
-    return item.status === filterTab;
-  });
+  const filteredContests =
+    !filterRegisteredOnly && statusFilter !== 'Tất cả'
+      ? baseContests.filter((item) => item.status === statusFilter)
+      : baseContests;
 
   // Khi bấm xem chi tiết cuộc thi: HIỂN THỊ DẠNG TRANG (PAGE) RIÊNG BIỆT, KHÔNG DÙNG MODAL GIỮA MÀN HÌNH
   if (selectedContest) {
@@ -228,36 +149,45 @@ export function ContestsTab({
         </p>
       </div>
 
-      {/* Filter Tabs */}
+      {/* Thanh lọc trạng thái (chỉ hiển thị ở Khám phá cuộc thi) */}
       <div className="bg-white p-2 sm:p-2.5 rounded-xl border border-slate-200 shadow-sm flex items-center gap-1.5 overflow-x-auto">
-        {(['Tất cả', 'Đang diễn ra', 'Sắp diễn ra', 'Đã kết thúc'] as const).map((tab) => {
-          const count =
-            tab === 'Tất cả'
-              ? baseContests.length
-              : baseContests.filter((c) => c.status === tab).length;
-          const isActive = filterTab === tab;
-
-          return (
-            <button
-              key={tab}
-              onClick={() => setFilterTab(tab)}
-              className={`px-3.5 py-2 rounded-lg text-xs font-semibold whitespace-nowrap transition cursor-pointer flex items-center gap-1.5 ${
-                isActive
-                  ? 'bg-blue-600 text-white shadow-xs'
-                  : 'bg-transparent text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-              }`}
-            >
-              <span>{tab}</span>
-              <span
-                className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full ${
-                  isActive ? 'bg-white/20 text-white' : 'bg-slate-200 text-slate-600'
+        {filterRegisteredOnly ? (
+          <span className="px-3.5 py-2 rounded-lg text-xs font-semibold whitespace-nowrap bg-blue-600 text-white shadow-xs inline-flex items-center gap-1.5">
+            <span>Tất cả</span>
+            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-white/20 text-white">
+              {baseContests.length}
+            </span>
+          </span>
+        ) : (
+          (['Tất cả', 'Đang diễn ra', 'Sắp diễn ra', 'Đã kết thúc'] as const).map((tab) => {
+            const count =
+              tab === 'Tất cả'
+                ? baseContests.length
+                : baseContests.filter((item) => item.status === tab).length;
+            const isActive = statusFilter === tab;
+            return (
+              <button
+                key={tab}
+                type="button"
+                onClick={() => setStatusFilter(tab)}
+                className={`px-3.5 py-2 rounded-lg text-xs font-semibold whitespace-nowrap inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                  isActive
+                    ? 'bg-blue-600 text-white shadow-xs'
+                    : 'text-slate-600 hover:bg-slate-100'
                 }`}
               >
-                {count}
-              </span>
-            </button>
-          );
-        })}
+                <span>{tab}</span>
+                <span
+                  className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full ${
+                    isActive ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
+                  }`}
+                >
+                  {count}
+                </span>
+              </button>
+            );
+          })
+        )}
       </div>
 
       {/* Danh sách thẻ cuộc thi */}

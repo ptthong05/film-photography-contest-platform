@@ -17,7 +17,9 @@ import com.example.backend.exception.Tv3Exception;
 import com.example.backend.security.AuthenticatedUser;
 import com.example.backend.exception.ResourceNotFoundException;
 import com.example.backend.repository.CategoryRepository;
+import com.example.backend.repository.ContestRegistrationRepository;
 import com.example.backend.repository.ContestRepository;
+import com.example.backend.repository.SubmissionRepository;
 
 @Service
 @Transactional
@@ -25,10 +27,18 @@ public class ContestService {
 
     private final ContestRepository contestRepository;
     private final CategoryRepository categoryRepository;
+    private final ContestRegistrationRepository contestRegistrationRepository;
+    private final SubmissionRepository submissionRepository;
 
-    public ContestService(ContestRepository contestRepository, CategoryRepository categoryRepository) {
+    public ContestService(
+            ContestRepository contestRepository,
+            CategoryRepository categoryRepository,
+            ContestRegistrationRepository contestRegistrationRepository,
+            SubmissionRepository submissionRepository) {
         this.contestRepository = contestRepository;
         this.categoryRepository = categoryRepository;
+        this.contestRegistrationRepository = contestRegistrationRepository;
+        this.submissionRepository = submissionRepository;
     }
 
     public List<ContestResponse> getAllContests(ContestStatus status, Long categoryId, String keyword) {
@@ -192,7 +202,12 @@ public class ContestService {
         response.setPrizesJson(contest.getPrizesJson());
         response.setJudgeIdsJson(contest.getJudgeIdsJson());
         response.setStatus(contest.getStatus());
+        response.setCreatedById(contest.getCreatedById());
         response.setCreatedAt(contest.getCreatedAt());
+        if (contest.getId() != null) {
+            response.setParticipantCount((int) contestRegistrationRepository.countByContestId(contest.getId()));
+            response.setSubmissionCount((int) submissionRepository.countByContestId(String.valueOf(contest.getId())));
+        }
         return response;
     }
 }

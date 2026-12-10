@@ -1,13 +1,55 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Users, Calendar, Image as ImageIcon, Trophy, TrendingUp } from 'lucide-react';
+import { contestService } from '../../../services/contestService';
+import { request } from '../../../services/apiClient';
 
 export function StatsSection() {
+  const [counts, setCounts] = useState({
+    users: 0,
+    contests: 0,
+    photos: 0,
+    awards: 0,
+  });
+
+  useEffect(() => {
+    let active = true;
+    const loadStats = async () => {
+      const [contestsRes, usersRes, awardsRes] = await Promise.allSettled([
+        contestService.getContests(),
+        request<unknown[]>('/users'),
+        request<unknown[]>('/results/awards'),
+      ]);
+      if (!active) return;
+      const contestsList = contestsRes.status === 'fulfilled' ? contestsRes.value : [];
+      const totalSubmissions = contestsList.reduce((acc, c) => acc + (c.submissionCount ?? 0), 0);
+      setCounts({
+        users: usersRes.status === 'fulfilled' && Array.isArray(usersRes.value) ? usersRes.value.length : 0,
+        contests: contestsList.length,
+        photos: totalSubmissions,
+        awards: awardsRes.status === 'fulfilled' && Array.isArray(awardsRes.value) ? awardsRes.value.length : 0,
+      });
+    };
+    void loadStats();
+    const onRefresh = () => {
+      void loadStats();
+    };
+    window.addEventListener('filmcontest:contests-updated', onRefresh);
+    window.addEventListener('filmcontest:submissions-updated', onRefresh);
+    window.addEventListener('filmcontest:published-results-updated', onRefresh);
+    return () => {
+      active = false;
+      window.removeEventListener('filmcontest:contests-updated', onRefresh);
+      window.removeEventListener('filmcontest:submissions-updated', onRefresh);
+      window.removeEventListener('filmcontest:published-results-updated', onRefresh);
+    };
+  }, []);
+
   const stats = [
     {
       id: 'users',
       label: 'Người dùng',
-      value: '1,248',
-      change: '+ 12%',
+      value: counts.users.toLocaleString('vi-VN'),
+      change: 'CSDL thực tế',
       icon: Users,
       iconColor: 'text-blue-600',
       bgColor: 'bg-blue-50',
@@ -16,8 +58,8 @@ export function StatsSection() {
     {
       id: 'contests',
       label: 'Cuộc thi đã tổ chức',
-      value: '12',
-      change: '+ 2',
+      value: counts.contests.toLocaleString('vi-VN'),
+      change: 'Đồng bộ DB',
       icon: Calendar,
       iconColor: 'text-purple-600',
       bgColor: 'bg-purple-50',
@@ -26,8 +68,8 @@ export function StatsSection() {
     {
       id: 'photos',
       label: 'Tác phẩm dự thi',
-      value: '3,642',
-      change: '+ 18%',
+      value: counts.photos.toLocaleString('vi-VN'),
+      change: 'Thực tế',
       icon: ImageIcon,
       iconColor: 'text-emerald-600',
       bgColor: 'bg-emerald-50',
@@ -36,8 +78,8 @@ export function StatsSection() {
     {
       id: 'awards',
       label: 'Giải thưởng',
-      value: '28',
-      change: '+ 4',
+      value: counts.awards.toLocaleString('vi-VN'),
+      change: 'Đã công bố',
       icon: Trophy,
       iconColor: 'text-amber-600',
       bgColor: 'bg-amber-50',

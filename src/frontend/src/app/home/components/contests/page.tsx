@@ -1,10 +1,10 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import type { Portal } from '../../../../types/portal';
 import { Navbar } from '../Navbar';
 import { Footer } from '../Footer';
 import { ContestDetailModal } from '../ContestDetailModal';
-import type { ContestItem } from '../LiveContestsSection';
-import { getUnifiedFeaturedContests } from '../LiveContestsSection';
+import { toContestItem, type ContestItem } from '../LiveContestsSection';
+import { contestService } from '../../../../services/contestService';
 import { Trophy, Search, Calendar, Users } from 'lucide-react';
 
 interface ContestsPageProps {
@@ -14,124 +14,30 @@ interface ContestsPageProps {
   onOpenContestDetail?: (contestId: string) => void;
 }
 
-export const ALL_CONTESTS_DATA: ContestItem[] = [
-  {
-    id: 'analog-moments-2025',
-    title: 'Analog Moments 2025',
-    status: 'active',
-    statusLabel: 'Đang diễn ra',
-    image: 'https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?auto=format&fit=crop&w=1000&q=80',
-    startDate: '01/06/2025',
-    endDate: '30/09/2025',
-    participantsCount: 342,
-    categories: ['Phong cảnh', 'Chân dung', 'Đời sống'],
-    description: 'Ghi lại những khoảnh khắc của thời đại nhiếp ảnh phim. Khám phá vẻ đẹp thuần khiết từ các cuộn phim cổ điển.',
-    prizePool: '50.000.000 VNĐ + Máy ảnh Leica M6',
-  },
-  {
-    id: 'film-and-city',
-    title: 'Film & City',
-    status: 'active',
-    statusLabel: 'Đang diễn ra',
-    image: 'https://images.unsplash.com/photo-1514565131-fce0801e5785?auto=format&fit=crop&w=1000&q=80',
-    startDate: '15/08/2025',
-    endDate: '30/11/2025',
-    participantsCount: 285,
-    categories: ['Đường phố', 'Kiến trúc', 'Đời sống'],
-    description: 'Nhịp sống đô thị qua lăng kính phim 35mm. Sự giao thoa giữa ánh sáng đường phố và sự hoài niệm của màu phim.',
-    prizePool: '35.000.000 VNĐ + 50 cuộn Kodak Tri-X 400',
-  },
-  {
-    id: 'the-vintage-look',
-    title: 'The Vintage Look',
-    status: 'upcoming',
-    statusLabel: 'Sắp diễn ra',
-    image: 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=1000&q=80',
-    startDate: '10/07/2025',
-    endDate: '30/09/2025',
-    participantsCount: 198,
-    categories: ['Chân dung', 'Nghệ thuật', 'Tự do'],
-    description: 'Tôn vinh phong cách retro cổ điển thập niên 80s-90s với màu sắc ấm áp, độ hạt grain tự nhiên và cảm xúc chân thật.',
-    prizePool: '30.000.000 VNĐ + Lens ngàm M vintage',
-  },
-  {
-    id: 'film-portrait-2025',
-    title: 'Film Portrait 2025',
-    status: 'active',
-    statusLabel: 'Đang diễn ra',
-    image: 'https://images.unsplash.com/photo-1534447677768-be436bb09401?auto=format&fit=crop&w=1000&q=80',
-    startDate: '20/07/2025',
-    endDate: '20/10/2025',
-    participantsCount: 215,
-    categories: ['Chân dung', 'Nghệ thuật', 'Ánh sáng'],
-    description: 'Khắc hoạ chân dung con người với chiều sâu cảm xúc, độ tương phản mượt mà và dải sắc độ tự nhiên của film âm bản.',
-    prizePool: '25.000.000 VNĐ + Body Nikon FM2',
-  },
-  {
-    id: 'goc-pho-film',
-    title: 'Góc Phố Film',
-    status: 'active',
-    statusLabel: 'Đang diễn ra',
-    image: 'https://images.unsplash.com/photo-1477959858617-67f30bc75b82?auto=format&fit=crop&w=1000&q=80',
-    startDate: '01/08/2025',
-    endDate: '15/11/2025',
-    participantsCount: 178,
-    categories: ['Đường phố', 'Đời thường', 'Trắng đen'],
-    description: 'Tìm kiếm vẻ đẹp trong những lát cắt bình dị thường nhật trên từng con phố thân quen qua tông màu film hoài niệm.',
-    prizePool: '20.000.000 VNĐ + Voucher tráng scan 1 năm',
-  },
-  {
-    id: 'nang-cuoi-ngay',
-    title: 'Nắng Cuối Ngày',
-    status: 'upcoming',
-    statusLabel: 'Sắp diễn ra',
-    image: 'https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=1000&q=80',
-    startDate: '01/10/2025',
-    endDate: '31/12/2025',
-    participantsCount: 145,
-    categories: ['Hoàng hôn', 'Phong cảnh', 'Tự nhiên'],
-    description: 'Bắt trọn ánh vàng kỳ ảo của giờ vàng (Golden Hour) trên những thước phim dương bản rực rỡ.',
-    prizePool: '22.000.000 VNĐ + Bộ kính lọc màu',
-  },
-  {
-    id: 'ky-uc-trang-den',
-    title: 'Ký Ức Trắng Đen',
-    status: 'ended',
-    statusLabel: 'Đã kết thúc',
-    image: 'https://images.unsplash.com/photo-1495745966610-2a67f2297e5e?auto=format&fit=crop&w=1000&q=80',
-    startDate: '01/01/2025',
-    endDate: '30/04/2025',
-    participantsCount: 420,
-    categories: ['Trắng đen', 'Tương phản', 'Cổ điển'],
-    description: 'Cuộc thi nhiếp ảnh phim đen trắng tôn vinh sức mạnh thị giác của ánh sáng, bóng tối và hạt film grain.',
-    prizePool: '40.000.000 VNĐ + Cúp lưu niệm',
-  },
-  {
-    id: 'sac-mau-mua-ha',
-    title: 'Sắc Màu Mùa Hạ',
-    status: 'ended',
-    statusLabel: 'Đã kết thúc',
-    image: 'https://images.unsplash.com/photo-1516035069371-29a1b244cc32?auto=format&fit=crop&w=1000&q=80',
-    startDate: '01/03/2025',
-    endDate: '31/05/2025',
-    participantsCount: 388,
-    categories: ['Màu sắc', 'Mùa hè', 'Du lịch'],
-    description: 'Lễ hội màu sắc mùa hè với các cuộn phim Kodak Ektar và Fuji Velvia cho độ bão hoà màu rực rỡ.',
-    prizePool: '30.000.000 VNĐ + 30 cuộn film',
-  },
-];
-
 export default function ContestsPage({
   onGoHome,
   onSelectPortal,
   onOpenAuth,
   onOpenContestDetail,
 }: ContestsPageProps) {
-  const [contestsList, setContestsList] = useState<ContestItem[]>(getUnifiedFeaturedContests);
+  const [contestsList, setContestsList] = useState<ContestItem[]>([]);
+  const [isLoading, setIsLoading] = useState<boolean>(true);
+
+  const loadContests = useCallback(async () => {
+    try {
+      const apiContests = await contestService.getContests();
+      setContestsList(apiContests.map(toContestItem));
+    } catch {
+      setContestsList([]);
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
+    void loadContests();
     const handleUpdate = () => {
-      setContestsList(getUnifiedFeaturedContests());
+      void loadContests();
     };
     window.addEventListener('filmcontest:contests-updated', handleUpdate);
     window.addEventListener('storage', handleUpdate);
@@ -139,7 +45,7 @@ export default function ContestsPage({
       window.removeEventListener('filmcontest:contests-updated', handleUpdate);
       window.removeEventListener('storage', handleUpdate);
     };
-  }, []);
+  }, [loadContests]);
 
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'upcoming' | 'ended'>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -268,11 +174,21 @@ export default function ContestsPage({
         </div>
 
         {/* Contests Cards Grid */}
-        {filteredContests.length === 0 ? (
+        {isLoading ? (
+          <div className="bg-white rounded-3xl p-12 text-center border border-slate-200 text-sm text-slate-500">
+            Đang tải danh sách cuộc thi từ cơ sở dữ liệu...
+          </div>
+        ) : filteredContests.length === 0 ? (
           <div className="bg-white rounded-3xl p-12 text-center border border-slate-200 space-y-3">
             <Trophy className="w-12 h-12 text-slate-300 mx-auto" />
-            <h3 className="text-lg font-bold text-slate-700">Không tìm thấy cuộc thi phù hợp</h3>
-            <p className="text-xs text-slate-400">Vui lòng thử tìm kiếm với từ khoá khác hoặc đổi bộ lọc trạng thái.</p>
+            <h3 className="text-lg font-bold text-slate-700">
+              {contestsList.length === 0 ? 'Chưa có cuộc thi nào' : 'Không tìm thấy cuộc thi phù hợp'}
+            </h3>
+            <p className="text-xs text-slate-400">
+              {contestsList.length === 0
+                ? 'Ban tổ chức chưa tạo cuộc thi nào trong cơ sở dữ liệu.'
+                : 'Vui lòng thử tìm kiếm với từ khoá khác hoặc đổi bộ lọc trạng thái.'}
+            </p>
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-8">

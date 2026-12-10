@@ -1,4 +1,5 @@
 import { unifiedUserService } from './unifiedUserService';
+import { clearLegacyParticipantStorage, participantStorageKey } from '../utils/participantStorage';
 
 export type UserRole = 'ADMIN' | 'ORGANIZER' | 'JUDGE' | 'PARTICIPANT';
 
@@ -47,6 +48,22 @@ export function validateStrongPassword(password: string): { isValid: boolean; er
   return { isValid: true };
 }
 
+function scopedAvatarKey(role: string | undefined, userId: string | undefined): string {
+  const safeRole = String(role || 'PARTICIPANT').toLowerCase();
+  return `${safeRole}_avatar::${userId || 'anonymous'}`;
+}
+
+function clearLegacyProfileStorage(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    ['organizer_avatar', 'judge_avatar', 'admin_avatar', 'participant_avatar',
+      'filmcontest-organizer-profile-demo-v1', 'filmcontest-admin-profile-demo-v1',
+    ].forEach((key) => localStorage.removeItem(key));
+  } catch {
+    // Bỏ qua lỗi quyền lưu trữ
+  }
+}
+
 export const authService = {
   /** Lấy thông tin người dùng hiện tại đang đăng nhập */
   getCurrentUser(): AuthUser | null {
@@ -56,10 +73,7 @@ export const authService = {
       if (!raw) return null;
       const user = JSON.parse(raw) as AuthUser;
       if (!user.avatar && !user.avatarUrl) {
-        const storedAvatar = user.role === 'ORGANIZER' ? localStorage.getItem('organizer_avatar')
-          : user.role === 'JUDGE' ? localStorage.getItem('judge_avatar')
-          : user.role === 'ADMIN' ? localStorage.getItem('admin_avatar')
-          : localStorage.getItem('participant_avatar');
+        const storedAvatar = localStorage.getItem(scopedAvatarKey(user.role, user.id));
         if (storedAvatar) {
           user.avatar = storedAvatar;
           user.avatarUrl = storedAvatar;
@@ -81,9 +95,12 @@ export const authService = {
   saveSession(user: AuthUser, accessToken?: string, refreshToken?: string): void {
     if (typeof window === 'undefined') return;
     try {
+      clearLegacyParticipantStorage();
+      clearLegacyProfileStorage();
       localStorage.setItem(AUTH_USER_KEY, JSON.stringify(user));
       if (accessToken) localStorage.setItem(AUTH_TOKEN_KEY, accessToken);
       if (refreshToken) localStorage.setItem(AUTH_REFRESH_TOKEN_KEY, refreshToken);
+      localStorage.removeItem(participantStorageKey('participant_total_entries_count'));
       window.dispatchEvent(new CustomEvent('authChanged', { detail: user }));
     } catch (e) {
       console.error('Lỗi khi lưu phiên đăng nhập:', e);
@@ -94,6 +111,8 @@ export const authService = {
   logout(): void {
     if (typeof window === 'undefined') return;
     try {
+      clearLegacyParticipantStorage();
+      clearLegacyProfileStorage();
       localStorage.removeItem(AUTH_USER_KEY);
       localStorage.removeItem(AUTH_TOKEN_KEY);
       localStorage.removeItem(AUTH_REFRESH_TOKEN_KEY);
@@ -231,11 +250,9 @@ export const authService = {
 
       if (response.ok) {
         const data = await response.json();
-        const existingStoredAvatar = typeof window !== 'undefined'
-          ? (data.user?.role === 'ORGANIZER' ? localStorage.getItem('organizer_avatar')
-             : data.user?.role === 'JUDGE' ? localStorage.getItem('judge_avatar')
-             : data.user?.role === 'ADMIN' ? localStorage.getItem('admin_avatar')
-             : localStorage.getItem('participant_avatar'))
+        const userId = data.user?.id ? String(data.user.id) : undefined;
+        const existingStoredAvatar = typeof window !== 'undefined' && userId
+          ? localStorage.getItem(scopedAvatarKey(data.user?.role, userId))
           : null;
         const finalAvatar = data.user?.avatar || data.user?.avatarUrl || existingStoredAvatar || null;
         const authUser: AuthUser = {
@@ -277,10 +294,7 @@ export const authService = {
       }
 
       const storedAvatar = typeof window !== 'undefined'
-        ? (matched.role === 'ORGANIZER' ? localStorage.getItem('organizer_avatar')
-           : matched.role === 'JUDGE' ? localStorage.getItem('judge_avatar')
-           : matched.role === 'ADMIN' ? localStorage.getItem('admin_avatar')
-           : localStorage.getItem('participant_avatar'))
+        ? localStorage.getItem(scopedAvatarKey(matched.role, matched.id))
         : null;
       const finalAvatar = matched.avatar || storedAvatar || null;
 
@@ -400,7 +414,15 @@ export const authService = {
       // Backend offline thì tiếp tục lưu đồng bộ phiên cục bộ
     }
 
-    // 2. Cập nhật vào Storage người dùng
+    // 2. Cập nhật vào Storage người dùng (gắn theo userId để không rò rỉ giữa các tài khoản)
+    const avatarKey = scopedAvatarKey(updatedUser.role, updatedUser.id);
+    if (typeof window !== 'undefined') {
+      if (updatedUser.avatar) {
+        localStorage.setItem(avatarKey, updatedUser.avatar);
+      } else {
+        localStorage.removeItem(avatarKey);
+      }
+    }
     this.saveSession(updatedUser, this.getToken() || undefined);
 
     // Đồng bộ vào unifiedUserService

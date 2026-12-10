@@ -1,19 +1,28 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Award, ChevronLeft, ChevronRight, Eye, Medal, Search, Trophy } from "lucide-react";
 import type { OrganizerViewProps } from "../../../types/organizer";
 import type { AwardLevel } from "../../../types/result";
 import { OrganizerPageHeader } from "./OrganizerPageHeader";
+import { authService } from "../../../services/authService";
+import { organizerJudgingService } from "../../../services/organizerJudgingService";
 import { getPublishedResults, type PublishedResultItem } from "../../../services/publishedAwardService";
 
 type AwardFilter = "ALL" | AwardLevel;
 const PAGE_SIZE_OPTIONS = [10, 20, 50];
 const AWARD_FILTERS: { value: AwardFilter; label: string }[] = [
   { value: "ALL", label: "Tất cả giải" },
-  { value: "FIRST", label: "Giải Nhất" },
-  { value: "SECOND", label: "Giải Nhì" },
-  { value: "THIRD", label: "Giải Ba" },
-  { value: "HONORABLE", label: "Khuyến khích" },
+  { value: "FIRST", label: "Giải 1 (Nhất)" },
+  { value: "SECOND", label: "Giải 2 (Nhì)" },
+  { value: "THIRD", label: "Giải 3 (Ba)" },
+  { value: "HONORABLE", label: "Giải 4 (Khuyến khích)" },
 ];
+
+const AWARD_LABELS: Record<AwardLevel, string> = {
+  FIRST: "Giải 1 · Giải Nhất",
+  SECOND: "Giải 2 · Giải Nhì",
+  THIRD: "Giải 3 · Giải Ba",
+  HONORABLE: "Giải 4 · Khuyến khích",
+};
 
 const AWARD_STYLE: Record<AwardLevel, string> = {
   FIRST: "border-red-200 bg-red-100 text-red-700",
@@ -24,6 +33,7 @@ const AWARD_STYLE: Record<AwardLevel, string> = {
 
 interface RankedSubmissionRow {
   id: string;
+  code?: string;
   rank: number;
   title: string;
   authorName: string;
@@ -31,11 +41,18 @@ interface RankedSubmissionRow {
   contestId: string;
   imageUrl?: string;
   score: number;
-  award: AwardLevel;
+  award: AwardLevel | null;
   awardLabel: string;
 }
 
-function AwardBadge({ award, label }: { award: AwardLevel; label: string }) {
+function AwardBadge({ award, label }: { award: AwardLevel | null; label: string }) {
+  if (!award) {
+    return (
+      <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-slate-200 bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-600">
+        {label}
+      </span>
+    );
+  }
   return (
     <span className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-semibold ${AWARD_STYLE[award]}`}>
       <Award size={13} aria-hidden="true" />
@@ -59,20 +76,76 @@ export function ResultsView({ onNavigate }: Partial<OrganizerViewProps>) {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
 
-  // 1. Đọc danh sách kết quả bài thi ĐÃ CÔNG BỐ
-  const [publishedRows, setPublishedRows] = useState<PublishedResultItem[]>(() => getPublishedResults());
+  // 1. Đọc danh sách kết quả bài thi ĐÃ CÔNG BỐ từ API Backend (và fallback localStorage nếu chưa kết nối)
+  type ExtendedPublishedRow = PublishedResultItem & { hasExplicitPrize?: boolean; code?: string };
+  const [publishedRows, setPublishedRows] = useState<ExtendedPublishedRow[]>(() => getPublishedResults());
+  const [isLoadingApi, setIsLoadingApi] = useState(false);
+
+  const loadFromBackend = useCallback(async () => {
+    const fallbackLocal = getPublishedResults();
+    if (!authService.getToken()) {
+      setPublishedRows(fallbackLocal);
+      return;
+    }
+
+    setIsLoadingApi(true);
+    try {
+      const contests = await organizerJudgingService.getContests();
+      const settled = await Promise.allSettled(
+        contests.map(async (contest) => ({
+          contest,
+          results: await organizerJudgingService.getResults(contest.id),
+        })),
+      );
+
+      const apiRows: ExtendedPublishedRow[] = [];
+      for (const outcome of settled) {
+        if (outcome.status !== "fulfilled") continue;
+        const { contest, results } = outcome.value;
+        for (const r of results) {
+          const prize = r.prizeRank ?? null;
+          apiRows.push({
+            id: r.submissionId,
+            code: r.code,
+            rank: r.ranking,
+            title: r.title,
+            authorName: r.authorName || "Thí sinh",
+            contestTitle: contest.name,
+            contestId: contest.id,
+            imageUrl: r.imageUrl ?? undefined,
+            score: Number(r.averageScore ?? 0),
+            award: prize ?? "HONORABLE",
+            awardLabel: prize ? AWARD_LABELS[prize] : `Hạng #${r.ranking}`,
+            hasExplicitPrize: prize !== null,
+            publishedAt: r.publishedAt ? r.publishedAt.slice(0, 10) : new Date().toISOString().slice(0, 10),
+          });
+        }
+      }
+
+      const seenIds = new Set(apiRows.map((item) => item.id));
+      const extras = fallbackLocal.filter((item) => !seenIds.has(item.id));
+      setPublishedRows([...apiRows, ...extras]);
+    } catch {
+      setPublishedRows(fallbackLocal);
+    } finally {
+      setIsLoadingApi(false);
+    }
+  }, []);
 
   useEffect(() => {
+    void loadFromBackend();
     const handleUpdate = () => {
-      setPublishedRows(getPublishedResults());
+      void loadFromBackend();
     };
     window.addEventListener("storage", handleUpdate);
     window.addEventListener("filmcontest:published-results-updated", handleUpdate);
+    window.addEventListener("filmcontest:submissions-updated", handleUpdate);
     return () => {
       window.removeEventListener("storage", handleUpdate);
       window.removeEventListener("filmcontest:published-results-updated", handleUpdate);
+      window.removeEventListener("filmcontest:submissions-updated", handleUpdate);
     };
-  }, []);
+  }, [loadFromBackend]);
 
   // Danh sách các cuộc thi đã có bài công bố
   const contestOptions = useMemo(() => {
@@ -83,25 +156,28 @@ export function ResultsView({ onNavigate }: Partial<OrganizerViewProps>) {
     return Array.from(map.entries()).map(([id, title]) => ({ id, title }));
   }, [publishedRows]);
 
-  // 2. Lọc theo cuộc thi và sắp xếp theo điểm số từ cao nhất xuống thấp nhất (Lưu và hiển thị toàn bộ kết quả đã công bố, với Top 1-4 là các giải Nhất, Nhì, Ba, Khuyến khích)
+  // 2. Lọc theo cuộc thi, giữ thứ hạng theo điểm số cao -> thấp và hiển thị 4 giải đầu (Giải 1..4) theo từng cuộc thi
   const processedRows: RankedSubmissionRow[] = useMemo(() => {
     let list = [...publishedRows];
     if (contestFilter !== "ALL") {
       list = list.filter((r) => r.contestId === contestFilter || r.contestTitle === contestFilter);
     }
 
-    // Sắp xếp điểm số từ cao nhất đến thấp nhất
     list.sort((a, b) => b.score - a.score);
 
     const awardLevels: AwardLevel[] = ["FIRST", "SECOND", "THIRD", "HONORABLE"];
-    const awardLabels = ["Giải Nhất", "Giải Nhì", "Giải Ba", "Khuyến khích"];
 
     return list.map((item, idx) => {
-      const rank = idx + 1;
-      const awardLevel = awardLevels[idx] || "HONORABLE";
-      const awardLabel = idx < 4 ? awardLabels[idx] : `Hạng #${rank}`;
+      const rank = contestFilter !== "ALL" ? idx + 1 : item.rank || idx + 1;
+      const effectiveAward: AwardLevel | null = item.hasExplicitPrize === false
+        ? null
+        : item.hasExplicitPrize
+          ? item.award
+          : (rank <= 4 ? awardLevels[rank - 1] : null);
+      const awardLabel = effectiveAward ? AWARD_LABELS[effectiveAward] : `Hạng #${rank}`;
       return {
         id: item.id,
+        code: item.code,
         rank,
         title: item.title,
         authorName: item.authorName || "Thí sinh",
@@ -109,7 +185,7 @@ export function ResultsView({ onNavigate }: Partial<OrganizerViewProps>) {
         contestId: item.contestId,
         imageUrl: item.imageUrl,
         score: item.score,
-        award: awardLevel,
+        award: effectiveAward,
         awardLabel,
       };
     });
@@ -152,7 +228,11 @@ export function ResultsView({ onNavigate }: Partial<OrganizerViewProps>) {
         description="Xếp hạng các bài thi đã được công bố theo điểm từ cao nhất đến thấp nhất, tra cứu giải thưởng và điểm số chi tiết."
       />
 
-      {publishedRows.length === 0 ? (
+      {isLoadingApi && publishedRows.length === 0 ? (
+        <div className="rounded-2xl border border-slate-200 bg-white p-12 text-center text-sm text-slate-500 shadow-sm">
+          Đang tải bảng kết quả đã công bố...
+        </div>
+      ) : publishedRows.length === 0 ? (
         <div className="rounded-2xl border border-slate-200 bg-white p-12 text-center shadow-sm">
           <div className="mx-auto flex size-16 items-center justify-center rounded-2xl bg-blue-50 text-blue-600 mb-4">
             <Trophy size={32} />
@@ -286,7 +366,7 @@ export function ResultsView({ onNavigate }: Partial<OrganizerViewProps>) {
                               {item.title}
                             </span>
                             <span className="block text-xs font-normal text-slate-400">
-                              Mã bài: {item.id}
+                              Mã bài: {item.code || item.id}
                             </span>
                           </div>
                         </div>

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import {
   Award,
   Calendar,
@@ -20,6 +20,7 @@ import {
   Sparkles,
   Trash2,
   Trophy,
+  Upload,
   UserCheck,
   UserRoundCheck,
   Users,
@@ -27,7 +28,7 @@ import {
 } from "lucide-react";
 import { StateMessage } from "../../../components/StateMessage";
 import { useFetch } from "../../../hooks/useFetch";
-import { contestService } from "../../../services/contestService";
+import { contestService, resolveContestAssetUrl } from "../../../services/contestService";
 import { organizerUserService } from "../../../services/organizerUserService";
 import type { Contest, ContestDraft, Prize } from "../../../types/contest";
 import { formatDate } from "../../../utils/formatDate";
@@ -70,28 +71,44 @@ const DEFAULT_CRITERIA = [
 
 const FIELD_CLASS = "w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:ring-4 focus:ring-blue-100";
 
-const INITIAL_DRAFT: ContestDraft = {
-  name: "",
-  organizer: "FilmContest Studio",
-  image: SAMPLE_COVERS[0].url,
-  category: "Đời sống",
-  tags: ["Đời sống", "Chân dung"],
-  description: "",
-  rules: "Bắt buộc chụp bằng máy ảnh cơ học hoặc máy phim analog dùng cuộn phim hóa chất thật. Giữ lại cuộn phim âm bản gốc (negative) để Hội đồng giám khảo và Ban tổ chức đối chiếu khi xét giải. Nghiêm cấm sử dụng ảnh do AI tạo sinh hoặc can thiệp kỹ thuật số sai lệch thực tế.",
-  criteria: [...DEFAULT_CRITERIA],
-  maxPhotosPerPerson: 3,
-  startDate: "2026-09-01",
-  endDate: "2026-11-30",
-  judgingEndDate: "2026-12-10",
-  resultsDate: "2026-12-15",
-  prizes: [
-    { name: "Giải Nhất (Grand Prize)", reward: "25.000.000 VNĐ + Leica M6" },
-    { name: "Giải Nhì (Second Prize)", reward: "12.000.000 VNĐ + 20 cuộn film" },
-    { name: "Giải Ba (Third Prize)", reward: "6.000.000 VNĐ + 10 cuộn film" },
-    { name: "Giải Khuyến Khích", reward: "2.000.000 VNĐ + Voucher Lab" },
-  ],
-  judgeIds: null,
-};
+function formatLocalDateInput(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function addDays(base: Date, days: number): Date {
+  const next = new Date(base.getTime());
+  next.setDate(next.getDate() + days);
+  return next;
+}
+
+function createInitialDraft(): ContestDraft {
+  const today = new Date();
+  return {
+    name: "",
+    organizer: "FilmContest Studio",
+    image: SAMPLE_COVERS[0].url,
+    category: "Đời sống",
+    tags: ["Đời sống", "Chân dung"],
+    description: "",
+    rules: "Bắt buộc chụp bằng máy ảnh cơ học hoặc máy phim analog dùng cuộn phim hóa chất thật. Giữ lại cuộn phim âm bản gốc (negative) để Hội đồng giám khảo và Ban tổ chức đối chiếu khi xét giải. Nghiêm cấm sử dụng ảnh do AI tạo sinh hoặc can thiệp kỹ thuật số sai lệch thực tế.",
+    criteria: [...DEFAULT_CRITERIA],
+    maxPhotosPerPerson: 3,
+    startDate: formatLocalDateInput(today),
+    endDate: formatLocalDateInput(addDays(today, 30)),
+    judgingEndDate: formatLocalDateInput(addDays(today, 40)),
+    resultsDate: formatLocalDateInput(addDays(today, 45)),
+    prizes: [
+      { name: "Giải Nhất (Grand Prize)", reward: "25.000.000 VNĐ + Leica M6" },
+      { name: "Giải Nhì (Second Prize)", reward: "12.000.000 VNĐ + 20 cuộn film" },
+      { name: "Giải Ba (Third Prize)", reward: "6.000.000 VNĐ + 10 cuộn film" },
+      { name: "Giải Khuyến Khích", reward: "2.000.000 VNĐ + Voucher Lab" },
+    ],
+    judgeIds: null,
+  };
+}
 
 function validateStep(step: number, draft: ContestDraft, judgeCount: number): string | null {
   if (step === 0) {
@@ -136,7 +153,7 @@ interface CreateContestFormProps {
 export function CreateContestForm({ onBack, onCreated }: CreateContestFormProps) {
   const judges = useFetch(organizerUserService.getJudges);
   const [step, setStep] = useState(0);
-  const [draft, setDraft] = useState<ContestDraft>(INITIAL_DRAFT);
+  const [draft, setDraft] = useState<ContestDraft>(() => createInitialDraft());
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const isLastStep = step === STEPS.length - 1;
@@ -152,6 +169,33 @@ export function CreateContestForm({ onBack, onCreated }: CreateContestFormProps)
   const [judgeSearch, setJudgeSearch] = useState("");
   const [showAllJudges, setShowAllJudges] = useState(false);
   const [previewTab, setPreviewTab] = useState<"overview" | "timeline" | "prizes" | "judges">("overview");
+  const [isUploadingBanner, setIsUploadingBanner] = useState(false);
+  const [bannerUploadError, setBannerUploadError] = useState<string | null>(null);
+  const bannerInputRef = useRef<HTMLInputElement>(null);
+
+  const handleBannerFileChange = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    setBannerUploadError(null);
+    if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) {
+      setBannerUploadError("Chỉ hỗ trợ ảnh bìa định dạng PNG, JPG hoặc WebP.");
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setBannerUploadError("Kích thước ảnh bìa tối đa 5 MB.");
+      return;
+    }
+    setIsUploadingBanner(true);
+    try {
+      const uploadedUrl = await contestService.uploadBanner(file);
+      updateDraft("image", uploadedUrl);
+    } catch (err: unknown) {
+      setBannerUploadError(err instanceof Error ? err.message : "Không thể tải ảnh bìa lên máy chủ.");
+    } finally {
+      setIsUploadingBanner(false);
+    }
+  };
 
   const activeJudges = (judges.data ?? []).filter((judge) => judge.status === "ACTIVE");
   const defaultJudgeIds = activeJudges.slice(0, 4).map((judge) => judge.id);
@@ -337,12 +381,50 @@ export function CreateContestForm({ onBack, onCreated }: CreateContestFormProps)
                     </button>
                   ))}
                 </div>
-                <input
-                  className={FIELD_CLASS}
-                  placeholder="Hoặc dán URL ảnh bìa tùy chỉnh (https://...)"
-                  value={draft.image ?? ""}
-                  onChange={(e) => updateDraft("image", e.target.value)}
-                />
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                  <input
+                    className={FIELD_CLASS}
+                    placeholder="Hoặc dán URL ảnh bìa tùy chỉnh (https://...)"
+                    value={draft.image ?? ""}
+                    onChange={(e) => {
+                      setBannerUploadError(null);
+                      updateDraft("image", e.target.value);
+                    }}
+                  />
+                  <input
+                    ref={bannerInputRef}
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    className="sr-only"
+                    aria-label="Chọn file ảnh bìa từ máy tính"
+                    onChange={(e) => { void handleBannerFileChange(e); }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => bannerInputRef.current?.click()}
+                    disabled={isUploadingBanner}
+                    className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-4 py-2.5 text-sm font-semibold text-blue-700 hover:bg-blue-100 disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer"
+                  >
+                    <Upload size={16} aria-hidden="true" />
+                    {isUploadingBanner ? "Đang tải lên..." : "Chọn ảnh từ máy"}
+                  </button>
+                </div>
+                {bannerUploadError && (
+                  <p className="mt-1.5 text-xs text-rose-600">{bannerUploadError}</p>
+                )}
+                {draft.image && !SAMPLE_COVERS.some((item) => item.url === draft.image) && (
+                  <div className="mt-3 flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 p-2.5">
+                    <img
+                      src={resolveContestAssetUrl(draft.image)}
+                      alt="Ảnh bìa đã chọn"
+                      className="h-16 w-28 shrink-0 rounded-lg object-cover border border-slate-200 bg-white"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-semibold text-slate-700">Ảnh bìa tùy chỉnh đang dùng</p>
+                      <p className="truncate text-[11px] text-slate-500">{draft.image}</p>
+                    </div>
+                  </div>
+                )}
               </div>
 
               <Field label="Mô tả & Định hướng cuộc thi" required>
@@ -731,7 +813,7 @@ export function CreateContestForm({ onBack, onCreated }: CreateContestFormProps)
               <div className="relative overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
                 <div className="relative h-48 w-full overflow-hidden bg-slate-800 sm:h-60">
                   <img
-                    src={draft.image}
+                    src={resolveContestAssetUrl(draft.image) ?? draft.image}
                     alt={draft.name}
                     className="h-full w-full object-cover opacity-90"
                   />

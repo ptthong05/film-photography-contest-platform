@@ -3,6 +3,7 @@ import { Camera, Search, Menu, X, LogIn, UserPlus, LogOut, LayoutDashboard, Shie
 import type { Portal } from '../../../types/portal';
 import { HeaderSearchModal } from './search/HeaderSearchModal';
 import { authService, type AuthUser } from '../../../services/authService';
+import { useSystemConfig } from '../../../services/systemConfigService';
 
 interface NavbarProps {
   activeTab?: string;
@@ -23,6 +24,7 @@ export function Navbar({
   onRegisterClick,
   onGoHome,
 }: NavbarProps) {
+  const systemConfig = useSystemConfig();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(() => authService.getCurrentUser());
@@ -128,12 +130,20 @@ export function Navbar({
             className="flex items-center gap-3 cursor-pointer group"
             onClick={handleLogoClick}
           >
-            <div className="w-10 h-10 rounded-xl bg-blue-600 flex items-center justify-center text-white shadow-md shadow-blue-500/20 group-hover:scale-105 transition-transform">
-              <Camera className="w-5 h-5" />
-            </div>
+            {systemConfig.logoDataUrl ? (
+              <img
+                src={systemConfig.logoDataUrl}
+                alt={systemConfig.platformName}
+                className="w-10 h-10 rounded-xl object-contain bg-white p-0.5 shadow-md shadow-blue-500/20 group-hover:scale-105 transition-transform"
+              />
+            ) : (
+              <div className="w-10 h-10 rounded-xl bg-blue-600 flex items-center justify-center text-white shadow-md shadow-blue-500/20 group-hover:scale-105 transition-transform">
+                <Camera className="w-5 h-5" />
+              </div>
+            )}
             <div className="flex flex-col">
               <span className="font-extrabold text-xl tracking-tight text-slate-900 flex items-center gap-1">
-                FilmContest
+                {systemConfig.platformName}
                 <span className="w-1.5 h-1.5 rounded-full bg-blue-600"></span>
               </span>
             </div>
@@ -167,7 +177,7 @@ export function Navbar({
             {/* Spotlight Search Trigger Button */}
             <button
               onClick={() => setSearchOpen(true)}
-              aria-label="Tìm kiếm trong FilmContest"
+              aria-label={`Tìm kiếm trong ${systemConfig.platformName}`}
               title="Tìm kiếm (Ctrl+K)"
               className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-100 hover:bg-slate-200/80 text-slate-500 hover:text-slate-900 border border-slate-200/80 transition-all cursor-pointer group"
             >

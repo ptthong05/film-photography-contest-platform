@@ -5,6 +5,7 @@ import type { JudgeView } from '../../types/judge';
 import { JudgeSidebar } from './components/JudgeSidebar';
 import { JudgeHeader } from './components/JudgeHeader';
 import { OverviewView } from './components/OverviewView';
+import { DiscoverContestsView } from './components/DiscoverContestsView';
 import { MyContestsView } from './components/MyContestsView';
 import { AssignedSubmissionsView } from './components/AssignedSubmissionsView';
 import { ScoringView } from './components/ScoringView';
@@ -17,14 +18,15 @@ import { JudgeArticlesView } from './components/JudgeArticlesView';
 
 const VIEW_META: Record<JudgeView, { title: string; subtitle: string }> = {
   OVERVIEW: { title: '1. Tổng quan', subtitle: 'Theo dõi nhiệm vụ đánh giá và tiến độ chấm điểm' },
-  CONTESTS: { title: '2. Cuộc thi của tôi', subtitle: 'Các cuộc thi bạn được phân công làm giám khảo' },
-  ASSIGNED: { title: '3. Danh sách bài thi', subtitle: 'Tìm kiếm, lọc và bắt đầu chấm các bài dự thi' },
-  SCORING: { title: '4. Chấm điểm bài dự thi', subtitle: 'Đánh giá ảnh theo tiêu chí của cuộc thi' },
-  RESULTS: { title: '5. Kết quả & Lịch sử', subtitle: 'Xem lại các phiếu chấm đã gửi và kết quả cuộc thi' },
-  ARCHIVE: { title: '6. Kho dữ liệu', subtitle: 'Thư viện lưu trữ các tác phẩm đạt giải khi ban tổ chức công bố kết quả' },
-  ARTICLES: { title: '7. Viết bài chuyên môn', subtitle: 'Soạn thảo và xuất bản bài viết, nhận định chuyên môn lên mục Tin tức trang chủ' },
-  MESSAGES: { title: '8. Tin nhắn & Thông báo', subtitle: 'Thông báo từ ban tổ chức và hệ thống' },
-  PROFILE: { title: '9. Hồ sơ cá nhân', subtitle: 'Quản lý thông tin tài khoản giám khảo' },
+  DISCOVER_CONTESTS: { title: '2. Khám phá cuộc thi', subtitle: 'Xem danh sách các cuộc thi nhiếp ảnh phim trong hệ thống' },
+  CONTESTS: { title: '3. Cuộc thi của tôi', subtitle: 'Các cuộc thi bạn được phân công làm giám khảo' },
+  ASSIGNED: { title: '4. Danh sách bài thi', subtitle: 'Tìm kiếm, lọc và bắt đầu chấm các bài dự thi' },
+  SCORING: { title: '5. Chấm điểm bài dự thi', subtitle: 'Đánh giá ảnh theo tiêu chí của cuộc thi' },
+  RESULTS: { title: '6. Kết quả & Lịch sử', subtitle: 'Xem lại các phiếu chấm đã gửi và kết quả cuộc thi' },
+  ARCHIVE: { title: '7. Kho dữ liệu', subtitle: 'Thư viện lưu trữ các tác phẩm đạt giải khi ban tổ chức công bố kết quả' },
+  ARTICLES: { title: '8. Viết bài chuyên môn', subtitle: 'Soạn thảo và xuất bản bài viết, nhận định chuyên môn lên mục Tin tức trang chủ' },
+  MESSAGES: { title: '9. Tin nhắn & Thông báo', subtitle: 'Thông báo từ ban tổ chức và hệ thống' },
+  PROFILE: { title: '10. Hồ sơ cá nhân', subtitle: 'Quản lý thông tin tài khoản giám khảo' },
 };
 
 interface JudgePageProps {
@@ -38,7 +40,7 @@ export default function JudgePage({ onExit }: JudgePageProps) {
   const [activeView, setActiveView] = useState<JudgeView>(() => {
     if (typeof window !== 'undefined') {
       const saved = localStorage.getItem(JUDGE_VIEW_KEY) as JudgeView | null;
-      const valid: JudgeView[] = ['OVERVIEW', 'CONTESTS', 'ASSIGNED', 'SCORING', 'RESULTS', 'ARCHIVE', 'ARTICLES', 'MESSAGES', 'PROFILE'];
+      const valid: JudgeView[] = ['OVERVIEW', 'DISCOVER_CONTESTS', 'CONTESTS', 'ASSIGNED', 'SCORING', 'RESULTS', 'ARCHIVE', 'ARTICLES', 'MESSAGES', 'PROFILE'];
       if (saved && valid.includes(saved)) return saved;
     }
     return 'OVERVIEW';
@@ -57,9 +59,11 @@ export default function JudgePage({ onExit }: JudgePageProps) {
     };
     const timer = window.setInterval(handleSync, NOTIFICATION_POLL_MS);
     window.addEventListener('filmcontest:judge-notifications-changed', handleSync);
+    window.addEventListener('notificationsChanged', handleSync);
     return () => {
       window.clearInterval(timer);
       window.removeEventListener('filmcontest:judge-notifications-changed', handleSync);
+      window.removeEventListener('notificationsChanged', handleSync);
     };
   }, [refetchNotifications]);
 
@@ -145,6 +149,9 @@ export default function JudgePage({ onExit }: JudgePageProps) {
                   onNavigate={handleNavigate}
                   onOpenContest={handleOpenContest}
                 />
+              )}
+              {activeView === 'DISCOVER_CONTESTS' && (
+                <DiscoverContestsView onOpenContest={handleOpenContest} />
               )}
               {activeView === 'CONTESTS' && <MyContestsView onOpenContest={handleOpenContest} />}
               {activeView === 'ASSIGNED' && (

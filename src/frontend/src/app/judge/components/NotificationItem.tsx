@@ -1,4 +1,4 @@
-import { CalendarClock, ClipboardCheck, ImagePlus, ListChecks } from 'lucide-react';
+import { CalendarClock, ClipboardCheck, ImagePlus, ListChecks, Megaphone } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { JudgeNotification, JudgeNotificationType } from '../../../types/judge';
 import { formatRelativeTime } from '../../../utils/formatRelativeTime';
@@ -8,6 +8,7 @@ const TYPE_CONFIG: Record<JudgeNotificationType, { icon: LucideIcon; className: 
   DEADLINE: { icon: CalendarClock, className: 'bg-orange-50 text-orange-600' },
   NEW_SUBMISSION: { icon: ImagePlus, className: 'bg-indigo-50 text-indigo-600' },
   CRITERIA_UPDATE: { icon: ListChecks, className: 'bg-emerald-50 text-emerald-600' },
+  SYSTEM_MESSAGE: { icon: Megaphone, className: 'bg-violet-50 text-violet-600' },
 };
 
 interface NotificationItemProps {

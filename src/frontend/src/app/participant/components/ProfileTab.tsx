@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { Toast, type ToastNotice } from '../../../components/Toast';
 import { authService, validateStrongPassword } from '../../../services/authService';
+import { participantStorageKey } from '../../../utils/participantStorage';
 
 const PROFILE_STORAGE_KEY = 'participant_profile';
 const USERNAME_STORAGE_KEY = 'participant_user_name';
@@ -83,11 +84,11 @@ function readParticipantProfile(): ParticipantProfile {
     if (typeof window === 'undefined') return { ...DEFAULT_PROFILE };
 
     const authUser = authService.getCurrentUser();
-    const raw = window.localStorage.getItem(PROFILE_STORAGE_KEY);
+    const raw = window.localStorage.getItem(participantStorageKey(PROFILE_STORAGE_KEY));
     const parsed = raw ? JSON.parse(raw) : null;
     const source = (parsed && typeof parsed === 'object') ? (parsed as Record<string, unknown>) : {};
 
-    const storedAvatar = (typeof window !== 'undefined' ? window.localStorage.getItem(AVATAR_STORAGE_KEY) : null)
+    const storedAvatar = (typeof window !== 'undefined' ? window.localStorage.getItem(participantStorageKey(AVATAR_STORAGE_KEY)) : null)
       || (typeof source.avatarDataUrl === 'string' ? source.avatarDataUrl : null);
     const avatarDataUrl: string | null = authUser?.avatar || authUser?.avatarUrl || storedAvatar || null;
 
@@ -95,7 +96,7 @@ function readParticipantProfile(): ParticipantProfile {
       fullName: authUser?.fullName ||
                 (typeof source.name === 'string' && source.name.trim()) ||
                 (typeof source.fullName === 'string' && source.fullName.trim()) ||
-                window.localStorage.getItem(USERNAME_STORAGE_KEY) ||
+                window.localStorage.getItem(participantStorageKey(USERNAME_STORAGE_KEY)) ||
                 DEFAULT_PROFILE.fullName,
       email: authUser?.email || (typeof source.email === 'string' ? source.email.slice(0, 120) : DEFAULT_PROFILE.email),
       phone: (authUser?.phone !== undefined && authUser?.phone !== null && authUser.phone !== '')
@@ -105,7 +106,7 @@ function readParticipantProfile(): ParticipantProfile {
       avatarDataUrl: avatarDataUrl,
     };
   } catch {
-    const fallback = typeof window !== 'undefined' ? window.localStorage.getItem(AVATAR_STORAGE_KEY) : null;
+    const fallback = typeof window !== 'undefined' ? window.localStorage.getItem(participantStorageKey(AVATAR_STORAGE_KEY)) : null;
     return { ...DEFAULT_PROFILE, avatarDataUrl: fallback };
   }
 }
@@ -113,7 +114,7 @@ function readParticipantProfile(): ParticipantProfile {
 function readNotifications(): NotificationPreferences {
   try {
     if (typeof window === 'undefined') return { ...DEFAULT_NOTIFICATIONS };
-    const raw = window.localStorage.getItem(NOTIFICATION_STORAGE_KEY);
+    const raw = window.localStorage.getItem(participantStorageKey(NOTIFICATION_STORAGE_KEY));
     if (!raw) return { ...DEFAULT_NOTIFICATIONS };
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object') return { ...DEFAULT_NOTIFICATIONS };
@@ -249,13 +250,13 @@ export function ProfileTab() {
         role: 'Thí sinh (PARTICIPANT)',
         avatarUrl: normalized.avatarDataUrl,
       };
-      window.localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(profileToSave));
-      window.localStorage.setItem(USERNAME_STORAGE_KEY, normalized.fullName);
+      window.localStorage.setItem(participantStorageKey(PROFILE_STORAGE_KEY), JSON.stringify(profileToSave));
+      window.localStorage.setItem(participantStorageKey(USERNAME_STORAGE_KEY), normalized.fullName);
 
       if (normalized.avatarDataUrl) {
-        window.localStorage.setItem(AVATAR_STORAGE_KEY, normalized.avatarDataUrl);
+        window.localStorage.setItem(participantStorageKey(AVATAR_STORAGE_KEY), normalized.avatarDataUrl);
       } else {
-        window.localStorage.removeItem(AVATAR_STORAGE_KEY);
+        window.localStorage.removeItem(participantStorageKey(AVATAR_STORAGE_KEY));
       }
 
       setSavedProfile(normalized);
@@ -321,7 +322,7 @@ export function ProfileTab() {
 
   const saveNotifications = () => {
     try {
-      window.localStorage.setItem(NOTIFICATION_STORAGE_KEY, JSON.stringify(draftNotifications));
+      window.localStorage.setItem(participantStorageKey(NOTIFICATION_STORAGE_KEY), JSON.stringify(draftNotifications));
       setSavedNotifications({ ...draftNotifications });
       showToast('Đã lưu các tùy chọn thông báo thành công.', 'success');
     } catch {

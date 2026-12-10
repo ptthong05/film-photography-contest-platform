@@ -11,14 +11,21 @@ export interface Contest {
   title?: string;
   startDate: string;
   endDate: string;
+  registrationDeadline?: string;
+  judgingEndDate?: string;
+  resultsDate?: string;
   participantCount: number;
   submissionCount: number;
   status: ContestStatus;
   tags?: string[];
   description?: string;
+  rules?: string;
+  criteria?: string[];
+  maxPhotosPerPerson?: number;
   prizes?: Prize[];
   judgeNames?: string[];
   organizer?: string;
+  createdById?: string | null;
   image?: string;
 }
 
@@ -32,6 +39,7 @@ export interface OverviewStats {
 export interface ContestDraft {
   name: string;
   organizer?: string;
+  createdById?: string | null;
   image?: string;
   category: string;
   tags?: string[];

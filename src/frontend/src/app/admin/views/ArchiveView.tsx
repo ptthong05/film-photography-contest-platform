@@ -10,6 +10,8 @@ import {
   type ArchivePrize,
 } from '../components/DigitalArchiveManagement';
 import { AdminArchiveDetailPage } from './AdminArchiveDetailPage';
+import { authService } from '../../../services/authService';
+import { organizerJudgingService } from '../../../services/organizerJudgingService';
 import { getAdminPublishedArchives } from '../../../services/publishedAwardService';
 
 /**
@@ -104,13 +106,60 @@ export function ArchiveView() {
   const [publishedArchives, setPublishedArchives] = useState<ArchiveItem[]>(getAdminPublishedArchives);
 
   useEffect(() => {
-    setPublishedArchives(getAdminPublishedArchives());
-    const handleStorage = () => setPublishedArchives(getAdminPublishedArchives());
-    window.addEventListener('storage', handleStorage);
-    window.addEventListener('filmcontest:published-results-updated', handleStorage);
+    let active = true;
+    const loadArchives = async () => {
+      const localItems = getAdminPublishedArchives();
+      if (!authService.getToken()) {
+        if (active) setPublishedArchives(localItems);
+        return;
+      }
+      try {
+        const apiAwards = await organizerJudgingService.getAwardArchive();
+        const mapped: ArchiveItem[] = apiAwards.map((record) => {
+          const filmStock = record.metadata?.filmBrand && record.metadata?.filmStock
+            ? `${record.metadata.filmBrand} ${record.metadata.filmStock}`
+            : (record.metadata?.filmStock || 'Chưa cập nhật');
+          return {
+            id: record.code || record.submissionId,
+            title: record.title,
+            author: record.authorName ?? 'Thí sinh',
+            contest: record.contestTitle,
+            year: record.year,
+            prize: record.prizeRank,
+            imageUrl: record.imageUrl || IMAGE_URLS[0],
+            awardedAt: record.publishedAt ? record.publishedAt.slice(0, 10) : `${record.year}-12-15`,
+            metadata: {
+              filmStock,
+              iso: Number(record.metadata?.iso) || 400,
+              camera: record.metadata?.camera || 'Chưa cập nhật',
+              lens: record.metadata?.lens || 'Chưa cập nhật',
+              filmFormat: record.metadata?.filmFormat || '35mm',
+              frameNumber: record.metadata?.frameNumber != null ? String(record.metadata.frameNumber) : '01',
+              developingLab: record.metadata?.developingLab || 'Chưa cập nhật',
+              scanDetails: record.metadata?.scanningSpecs || 'Chưa cập nhật',
+            },
+            judgeComment: `Điểm trung bình ${Number(record.averageScore ?? 0).toFixed(1)}/10 · Hạng #${record.ranking}.`,
+          };
+        });
+        const seenTitles = new Set(mapped.map((m) => `${m.contest}::${m.title}`));
+        const extras = localItems.filter((it) => !seenTitles.has(`${it.contest}::${it.title}`));
+        if (active) setPublishedArchives([...mapped, ...extras]);
+      } catch {
+        if (active) setPublishedArchives(localItems);
+      }
+    };
+    void loadArchives();
+    const handleRefresh = () => {
+      void loadArchives();
+    };
+    window.addEventListener('storage', handleRefresh);
+    window.addEventListener('filmcontest:published-results-updated', handleRefresh);
+    window.addEventListener('filmcontest:submissions-updated', handleRefresh);
     return () => {
-      window.removeEventListener('storage', handleStorage);
-      window.removeEventListener('filmcontest:published-results-updated', handleStorage);
+      active = false;
+      window.removeEventListener('storage', handleRefresh);
+      window.removeEventListener('filmcontest:published-results-updated', handleRefresh);
+      window.removeEventListener('filmcontest:submissions-updated', handleRefresh);
     };
   }, []);
 

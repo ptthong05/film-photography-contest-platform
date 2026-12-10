@@ -66,12 +66,14 @@ export function readAdminDemoProfile(): DemoAdminProfile {
   try {
     if (typeof window === 'undefined') return { ...DEFAULT_PROFILE };
     const authUser = authService.getCurrentUser();
-    const raw = window.localStorage.getItem(PROFILE_STORAGE_KEY);
+    const pKey = authUser?.id ? `${PROFILE_STORAGE_KEY}::${authUser.id}` : null;
+    const aKey = authUser?.id ? `admin_avatar::${authUser.id}` : null;
+    const raw = pKey ? window.localStorage.getItem(pKey) : null;
     const parsed: unknown = raw ? JSON.parse(raw) : null;
     const source = (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) ? (parsed as Record<string, unknown>) : {};
 
-    const storedAvatar = (typeof window !== 'undefined' ? window.localStorage.getItem('admin_avatar') : null)
-      || (typeof source.avatarDataUrl === 'string' ? source.avatarDataUrl : null);
+    const storedAvatar = (aKey ? window.localStorage.getItem(aKey) : null)
+      || (typeof source.avatarDataUrl === 'string' && source.avatarDataUrl ? source.avatarDataUrl : null);
     const directAvatar: string | null = authUser?.avatar || authUser?.avatarUrl || storedAvatar || null;
 
     return {
@@ -80,12 +82,11 @@ export function readAdminDemoProfile(): DemoAdminProfile {
       phone: (authUser?.phone !== undefined && authUser?.phone !== null && authUser.phone !== '')
         ? authUser.phone
         : (typeof source.phone === 'string' ? source.phone.slice(0, 24) : DEFAULT_PROFILE.phone),
-      bio: typeof source.bio === 'string' ? source.bio.slice(0, 500) : DEFAULT_PROFILE.bio,
+      bio: authUser ? (typeof source.bio === 'string' ? source.bio.slice(0, 500) : '') : DEFAULT_PROFILE.bio,
       avatarDataUrl: directAvatar,
     };
   } catch {
-    const fallback = typeof window !== 'undefined' ? window.localStorage.getItem('admin_avatar') : null;
-    return { ...DEFAULT_PROFILE, avatarDataUrl: fallback };
+    return { ...DEFAULT_PROFILE, avatarDataUrl: null };
   }
 }
 
@@ -210,19 +211,27 @@ export function ProfileView({ onNameSaved }: ProfileViewProps) {
       bio: draftProfile.bio.trim(),
     };
     try {
+      const currentUser = authService.getCurrentUser();
       await authService.updateProfile({
         fullName: normalized.fullName,
         phone: normalized.phone,
         avatar: normalized.avatarDataUrl,
       });
 
-      window.localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(normalized));
-      if (normalized.avatarDataUrl) {
-        window.localStorage.setItem('admin_avatar', normalized.avatarDataUrl);
-      } else {
-        window.localStorage.removeItem('admin_avatar');
+      const pKey = currentUser?.id ? `${PROFILE_STORAGE_KEY}::${currentUser.id}` : null;
+      const aKey = currentUser?.id ? `admin_avatar::${currentUser.id}` : null;
+      window.localStorage.removeItem('admin_avatar');
+      window.localStorage.removeItem(PROFILE_STORAGE_KEY);
+      if (pKey) {
+        window.localStorage.setItem(pKey, JSON.stringify(normalized));
       }
-      window.localStorage.setItem('admin_user_name', normalized.fullName);
+      if (aKey) {
+        if (normalized.avatarDataUrl) {
+          window.localStorage.setItem(aKey, normalized.avatarDataUrl);
+        } else {
+          window.localStorage.removeItem(aKey);
+        }
+      }
 
       setSavedProfile(normalized);
       setDraftProfile(normalized);

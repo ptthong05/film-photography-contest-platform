@@ -116,7 +116,9 @@ public class ResultService {
         if (scored.isEmpty()) {
             throw new BadRequestException("Chưa có bài nào được chấm xong, chưa thể công bố kết quả");
         }
-        Map<String, PrizeRank> prizeBySubmission = validateAwards(request.awards(), scored);
+        Map<String, PrizeRank> prizeBySubmission = request.awards().isEmpty()
+                ? assignDefaultTopFourPrizes(scored)
+                : validateAwards(request.awards(), scored);
 
         Instant now = Instant.now();
         List<ContestResult> results = new ArrayList<>();
@@ -256,10 +258,11 @@ public class ResultService {
                     ? finalized
                     : finalized.stream().filter(item -> scoredRound.getId().equals(item.getRoundId())).toList();
             Round targetRound = scoredRound != null ? scoredRound : currentRound;
-            Double average = counted.isEmpty() ? null
-                    : Math.round(counted.stream().mapToDouble(Evaluation::getTotalScore).average().orElse(0) * 10)
-                            / 10.0;
             ContestResult result = resultBySubmission.get(submission.getId());
+            Double average = !counted.isEmpty()
+                    ? Math.round(counted.stream().mapToDouble(Evaluation::getTotalScore).average().orElse(0) * 10)
+                            / 10.0
+                    : (result == null ? null : result.getAverageScore());
             return new ScoringEntryResponse(
                     SubmissionSummaryResponse.fromEntity(submission),
                     names.get(submission.getParticipantId()),
@@ -289,6 +292,19 @@ public class ResultService {
                 .map(JudgeAssignment::getJudgeId)
                 .distinct()
                 .count();
+    }
+
+    private static final PrizeRank[] DEFAULT_TOP_PRIZES = {
+        PrizeRank.FIRST, PrizeRank.SECOND, PrizeRank.THIRD, PrizeRank.HONORABLE
+    };
+
+    private static Map<String, PrizeRank> assignDefaultTopFourPrizes(List<ScoringEntryResponse> scored) {
+        Map<String, PrizeRank> prizeBySubmission = new HashMap<>();
+        int limit = Math.min(DEFAULT_TOP_PRIZES.length, scored.size());
+        for (int index = 0; index < limit; index++) {
+            prizeBySubmission.put(scored.get(index).submission().id(), DEFAULT_TOP_PRIZES[index]);
+        }
+        return prizeBySubmission;
     }
 
     private static Map<String, PrizeRank> validateAwards(

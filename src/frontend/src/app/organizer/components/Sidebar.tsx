@@ -17,6 +17,7 @@ import {
 import type { OrganizerView } from "../../../types/organizer";
 import { OrganizerAvatar } from "./OrganizerAvatar";
 import { readOrganizerProfile } from "../../../services/profileService";
+import { useSystemConfig } from "../../../services/systemConfigService";
 
 interface MenuItem {
   label: string;
@@ -46,15 +47,12 @@ interface SidebarProps {
 }
 
 export function Sidebar({ activeView, onNavigate, onGoHome, organizerName = "Nguyễn Văn A" }: SidebarProps) {
-  const [avatarUrl, setAvatarUrl] = useState<string | null>(() => {
-    const prof = readOrganizerProfile();
-    return prof.avatarDataUrl || (typeof window !== 'undefined' ? localStorage.getItem('organizer_avatar') : null);
-  });
+  const systemConfig = useSystemConfig();
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(() => readOrganizerProfile().avatarDataUrl ?? null);
 
   useEffect(() => {
     const handleProfileSync = () => {
-      const prof = readOrganizerProfile();
-      setAvatarUrl(prof.avatarDataUrl || (typeof window !== 'undefined' ? localStorage.getItem('organizer_avatar') : null));
+      setAvatarUrl(readOrganizerProfile().avatarDataUrl ?? null);
     };
     window.addEventListener('organizerProfileUpdated', handleProfileSync);
     window.addEventListener('userNameChanged', handleProfileSync);
@@ -69,8 +67,16 @@ export function Sidebar({ activeView, onNavigate, onGoHome, organizerName = "Ngu
   return (
     <aside className="sticky top-0 flex h-screen w-60 shrink-0 flex-col bg-[#0B356B] text-white">
       <div className="flex items-center gap-3 border-b border-white/15 px-4 pb-5 pt-6">
-        <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-600"><Camera size={22} aria-hidden="true" /></span>
-        <div><p className="text-base font-bold leading-5">FilmContest</p><p className="mt-0.5 text-[10px] font-semibold tracking-[0.14em] text-blue-200">ORGANIZER PORTAL</p></div>
+        {systemConfig.logoDataUrl ? (
+          <img
+            src={systemConfig.logoDataUrl}
+            alt={systemConfig.platformName}
+            className="h-10 w-10 shrink-0 rounded-xl bg-white object-contain p-0.5"
+          />
+        ) : (
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-600"><Camera size={22} aria-hidden="true" /></span>
+        )}
+        <div className="min-w-0"><p className="truncate text-base font-bold leading-5">{systemConfig.platformName}</p><p className="mt-0.5 text-[10px] font-semibold tracking-[0.14em] text-blue-200">ORGANIZER PORTAL</p></div>
       </div>
       <nav aria-label="Điều hướng ban tổ chức" className="min-h-0 flex-1 space-y-1 overflow-y-auto px-3 py-5">
         {MENU_ITEMS.map(({ label, icon: Icon, view }) => (

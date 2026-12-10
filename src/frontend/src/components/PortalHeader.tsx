@@ -262,7 +262,7 @@ export function PortalHeader({
                   )}
                 </div>
 
-                <div className="divide-y divide-slate-100 py-1">
+                <div className="max-h-80 overflow-y-auto divide-y divide-slate-100 py-1">
                   {defaultNotifications.length === 0 && (
                     <p className="px-2 py-6 text-center text-xs text-slate-500">Chưa có thông báo nào.</p>
                   )}

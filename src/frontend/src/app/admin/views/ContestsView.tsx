@@ -7,8 +7,8 @@ import {
 import { Toast, type ToastNotice } from '../../../components/Toast';
 import type { AdminView } from '../components/AdminSidebar';
 import { AdminContestDetailPage } from './AdminContestDetailPage';
-import { getAllUnifiedContests } from '../../../services/contestSyncService';
-import { API_BASE_URL } from '../../../services/apiConfig';
+import { contestService } from '../../../services/contestService';
+import type { Contest } from '../../../types/contest';
 
 /**
  * Admin > Quản lý cuộc thi.
@@ -35,30 +35,25 @@ export interface AdminContest {
 
 const PHOTO = {
   mountains: 'https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?auto=format&fit=crop&w=600&q=80',
-  city: 'https://images.unsplash.com/photo-1514565131-fce0801e5785?auto=format&fit=crop&w=600&q=80',
-  coast: 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=600&q=80',
-  streets: 'https://images.unsplash.com/photo-1519501025264-65ba15a82390?auto=format&fit=crop&w=600&q=80',
-  nature: 'https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=600&q=80',
-  forest: 'https://images.unsplash.com/photo-1448375240586-882707db888b?auto=format&fit=crop&w=600&q=80',
 };
 
-// Dữ liệu minh họa được đặt theo những mốc thời gian hợp lý trong 2025–2027.
-// Trạng thái là GIẢ LẬP, không phải trạng thái tự tính từ đồng hồ hệ thống.
-export const DEMO_CONTESTS: AdminContest[] = [
-  { id: 'CT-2026-001', title: 'Analog Moments 2026', organizer: 'FilmContest Studio', description: 'Lưu giữ những khoảnh khắc chân thật qua nhiếp ảnh phim.', startDate: '2026-09-01', endDate: '2026-11-30', status: 'ACTIVE', participants: 342, judges: 8, submissions: 568, categories: ['Đời sống', 'Chân dung'], image: PHOTO.mountains },
-  { id: 'CT-2026-002', title: 'Film & City 2026', organizer: 'Urban Film Club', description: 'Nhịp sống thành phố nhìn từ máy ảnh phim.', startDate: '2026-08-15', endDate: '2026-10-31', status: 'ACTIVE', participants: 285, judges: 6, submissions: 371, categories: ['Đường phố', 'Kiến trúc'], image: PHOTO.city },
-  { id: 'CT-2026-003', title: 'The Vintage Look', organizer: 'Retro Lab', description: 'Tôn vinh phong cách ảnh cổ điển và sắc màu analog.', startDate: '2026-10-01', endDate: '2026-12-15', status: 'ACTIVE', participants: 198, judges: 5, submissions: 294, categories: ['Chân dung', 'Nghệ thuật'], image: PHOTO.streets },
-  { id: 'CT-2026-004', title: 'Nature on Film', organizer: 'Green Frames', description: 'Ghi lại vẻ đẹp thiên nhiên trên chất liệu phim.', startDate: '2026-11-01', endDate: '2026-12-31', status: 'UPCOMING', participants: 120, judges: 4, submissions: 0, categories: ['Thiên nhiên', 'Phong cảnh'], image: PHOTO.nature },
-  { id: 'CT-2026-005', title: 'Black & White Stories', organizer: 'Analog Collective', description: 'Những câu chuyện giàu cảm xúc qua phim đen trắng.', startDate: '2026-04-01', endDate: '2026-06-30', status: 'COMPLETED', participants: 430, judges: 10, submissions: 612, categories: ['Đen trắng', 'Đời sống'], image: PHOTO.coast },
-  { id: 'CT-2026-006', title: 'Golden Hour Film', organizer: 'Golden Photo Club', description: 'Khám phá ánh sáng lúc bình minh và hoàng hôn.', startDate: '2026-09-10', endDate: '2026-11-20', status: 'ACTIVE', participants: 156, judges: 4, submissions: 220, categories: ['Phong cảnh'], image: PHOTO.coast },
-  { id: 'CT-2026-007', title: 'Frames of Everyday Life', organizer: 'FilmContest Studio', description: 'Những khoảnh khắc đời thường được kể bằng ảnh phim.', startDate: '2026-10-05', endDate: '2026-12-05', status: 'ACTIVE', participants: 212, judges: 5, submissions: 187, categories: ['Đời sống'], image: PHOTO.city },
-  { id: 'CT-2026-008', title: 'Portraits in Grain', organizer: 'Retro Lab', description: 'Cuộc thi ảnh chân dung nhấn mạnh ngôn ngữ hạt phim.', startDate: '2026-11-15', endDate: '2027-01-15', status: 'UPCOMING', participants: 64, judges: 3, submissions: 0, categories: ['Chân dung'], image: PHOTO.streets },
-  { id: 'CT-2027-001', title: 'New Year on Film', organizer: 'Urban Film Club', description: 'Ghi lại những khoảnh khắc đầu năm bằng máy phim.', startDate: '2027-01-01', endDate: '2027-03-31', status: 'UPCOMING', participants: 0, judges: 4, submissions: 0, categories: ['Đời sống', 'Đường phố'], image: PHOTO.mountains },
-  { id: 'CT-2026-009', title: 'Spring Film Diary', organizer: 'Green Frames', description: 'Nhật ký mùa xuân qua từng khung hình analog.', startDate: '2026-02-01', endDate: '2026-04-30', status: 'COMPLETED', participants: 275, judges: 6, submissions: 390, categories: ['Thiên nhiên'], image: PHOTO.forest },
-  { id: 'CT-2025-001', title: 'Classic Street Photography', organizer: 'Urban Film Club', description: 'Khám phá đường phố qua cảm quan nhiếp ảnh phim.', startDate: '2025-08-01', endDate: '2025-10-31', status: 'COMPLETED', participants: 389, judges: 8, submissions: 520, categories: ['Đường phố'], image: PHOTO.city },
-  { id: 'CT-2025-002', title: 'Stories in 35mm', organizer: 'Analog Collective', description: 'Tác phẩm kể chuyện qua định dạng phim 35mm.', startDate: '2025-05-01', endDate: '2025-07-30', status: 'COMPLETED', participants: 201, judges: 5, submissions: 296, categories: ['Đời sống', 'Nghệ thuật'], image: PHOTO.coast },
-  { id: 'CT-2026-010', title: 'Khoảnh khắc Analog 2026', organizer: 'FilmContest Studio', description: 'Khám phá chiều sâu tâm hồn đường phố qua những khung hình phim tài liệu.', startDate: '2026-07-01', endDate: '2026-10-15', status: 'ACTIVE', participants: 230, judges: 3, submissions: 310, categories: ['Đường phố', 'Tài liệu'], image: PHOTO.streets },
-];
+export function toAdminContest(c: Contest): AdminContest {
+  const status: ContestStatus = c.status === 'ENDED' ? 'COMPLETED' : c.status === 'UPCOMING' ? 'UPCOMING' : 'ACTIVE';
+  return {
+    id: c.id,
+    title: c.name || c.title || 'Cuộc thi nhiếp ảnh phim',
+    organizer: c.organizer || 'FilmContest Studio',
+    description: c.description || '',
+    startDate: c.startDate || '2026-01-01',
+    endDate: c.endDate || '2026-12-31',
+    status,
+    participants: c.participantCount ?? 0,
+    judges: (c.judgeNames ?? []).length,
+    submissions: c.submissionCount ?? 0,
+    categories: c.tags && c.tags.length > 0 ? c.tags : ['Nhiếp ảnh phim'],
+    image: c.image || PHOTO.mountains,
+  };
+}
 
 const FILTER_TABS: { id: ContestFilter; label: string }[] = [
   { id: 'ALL', label: 'Tất cả' },
@@ -102,96 +97,37 @@ export interface ContestsViewProps {
   onSelectContestId?: (id: string | null) => void;
 }
 
-export function getAdminUnifiedContests(): AdminContest[] {
-  const all = getAllUnifiedContests();
-  const map = new Map<string, AdminContest>();
-
-  for (const dc of DEMO_CONTESTS) {
-    map.set(dc.id, dc);
-  }
-
-  for (const c of all) {
-    const status: ContestStatus = c.status === 'ENDED' ? 'COMPLETED' : c.status === 'UPCOMING' ? 'UPCOMING' : 'ACTIVE';
-    map.set(c.id, {
-      id: c.id,
-      title: c.name,
-      organizer: c.organizer || 'FilmContest Studio',
-      description: c.description || 'Cuộc thi nhiếp ảnh phim quy mô quốc gia.',
-      startDate: c.startDate || '2026-06-01',
-      endDate: c.endDate || '2026-11-30',
-      status,
-      participants: c.participantCount || 150,
-      judges: (c.judgeNames || []).length || 4,
-      submissions: c.submissionCount || 80,
-      categories: c.tags || ['Nhiếp ảnh phim'],
-      image: c.image || PHOTO.mountains,
-    });
-  }
-
-  return Array.from(map.values());
-}
-
-/** Màn hình số 3 trong giao diện Admin: chỉ xem, lọc và tra cứu cuộc thi. */
+/** Màn hình số 3 trong giao diện Admin: chỉ xem, lọc và tra cứu cuộc thi trực tiếp từ CSDL. */
 export function ContestsView({
   onNavigate,
   selectedContestId,
   onSelectContestId,
 }: ContestsViewProps = {}) {
-  const [allContests, setAllContests] = useState<AdminContest[]>(getAdminUnifiedContests);
+  const [allContests, setAllContests] = useState<AdminContest[]>([]);
 
   useEffect(() => {
     let isMounted = true;
     const fetchApiContests = async () => {
       try {
-        const res = await fetch(`${API_BASE_URL}/contests`);
-        if (res.ok) {
-          interface ApiContestItem {
-            id: number | string;
-            title: string;
-            organizer?: string | null;
-            description?: string | null;
-            startDate?: string | null;
-            endDate?: string | null;
-            status?: string;
-            categoryName?: string | null;
-            bannerUrl?: string | null;
-          }
-          const data: unknown = await res.json();
-          if (Array.isArray(data) && data.length > 0 && isMounted) {
-            const mapped: AdminContest[] = (data as ApiContestItem[]).map((item) => ({
-              id: typeof item.id === 'number' ? `CT-2026-${String(item.id).padStart(3, '0')}` : String(item.id),
-              title: item.title,
-              organizer: item.organizer || 'FilmContest Studio',
-              description: item.description || '',
-              startDate: item.startDate ? item.startDate.slice(0, 10) : '2026-01-01',
-              endDate: item.endDate ? item.endDate.slice(0, 10) : '2026-12-31',
-              status: (item.status === 'ENDED' ? 'COMPLETED' : item.status === 'UPCOMING' ? 'UPCOMING' : 'ACTIVE') as ContestStatus,
-              participants: 120,
-              judges: 4,
-              submissions: 45,
-              categories: item.categoryName ? [item.categoryName] : ['Nhiếp ảnh phim'],
-              image: item.bannerUrl || PHOTO.mountains,
-            }));
-            setAllContests(mapped);
-            return;
-          }
+        const list = await contestService.getContests();
+        if (isMounted) {
+          setAllContests(list.map(toAdminContest));
         }
       } catch {
-        // Fallback to unified contests if API is offline
+        if (isMounted) setAllContests([]);
       }
     };
-    fetchApiContests();
-    return () => { isMounted = false; };
-  }, []);
-
-  useEffect(() => {
+    void fetchApiContests();
     const handleUpdate = () => {
-      setAllContests(getAdminUnifiedContests());
+      void fetchApiContests();
     };
     window.addEventListener('filmcontest:contests-updated', handleUpdate);
+    window.addEventListener('filmcontest:submissions-updated', handleUpdate);
     window.addEventListener('storage', handleUpdate);
     return () => {
+      isMounted = false;
       window.removeEventListener('filmcontest:contests-updated', handleUpdate);
+      window.removeEventListener('filmcontest:submissions-updated', handleUpdate);
       window.removeEventListener('storage', handleUpdate);
     };
   }, []);

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Newspaper, Calendar, ArrowRight } from 'lucide-react';
 import { getAllUnifiedArticles, type ArticleItem } from './articles/data';
+import { articleService, mapApiArticleToUi } from '../../../services/articleService';
 
 export type { ArticleItem };
 
@@ -16,12 +17,33 @@ export function FeaturedArticlesSection({
   const [articles, setArticles] = useState<ArticleItem[]>(() => getAllUnifiedArticles().slice(0, 4));
 
   useEffect(() => {
+    let mounted = true;
+    const load = async () => {
+      try {
+        const apiItems = await articleService.getPublishedArticles();
+        if (mounted && Array.isArray(apiItems) && apiItems.length > 0) {
+          const dbArticles = apiItems.map((item) => mapApiArticleToUi(item));
+          const titles = new Set(dbArticles.map((a) => a.title.toLowerCase()));
+          const editorial = getAllUnifiedArticles().filter((a) => !titles.has(a.title.toLowerCase()));
+          setArticles([...dbArticles, ...editorial].slice(0, 4));
+          return;
+        }
+      } catch {
+        // Fallback giữ nguyên danh sách tĩnh nếu API chưa sẵn sàng
+      }
+      if (mounted) {
+        setArticles(getAllUnifiedArticles().slice(0, 4));
+      }
+    };
+
+    void load();
     const handleSync = () => {
-      setArticles(getAllUnifiedArticles().slice(0, 4));
+      void load();
     };
     window.addEventListener('filmcontest:articles-updated', handleSync);
     window.addEventListener('storage', handleSync);
     return () => {
+      mounted = false;
       window.removeEventListener('filmcontest:articles-updated', handleSync);
       window.removeEventListener('storage', handleSync);
     };

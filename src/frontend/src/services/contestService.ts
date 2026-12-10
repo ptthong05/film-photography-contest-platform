@@ -1,12 +1,30 @@
 import type { Contest, ContestDraft, ContestStatus, OverviewStats, Prize } from "../types/contest";
 import { request } from "./apiClient";
 
+const API_ORIGIN = (import.meta.env.VITE_API_URL ?? "http://localhost:8081/api").replace(/\/api\/?$/, "");
+
+export function resolveContestAssetUrl(url?: string | null): string | undefined {
+  if (!url) return undefined;
+  if (url.startsWith("/api/")) return `${API_ORIGIN}${url}`;
+  return url;
+}
+
+function normalizeBannerUrlForSave(url?: string): string | undefined {
+  if (!url) return undefined;
+  const trimmed = url.trim();
+  if (trimmed.startsWith(`${API_ORIGIN}/api/`)) {
+    return trimmed.slice(API_ORIGIN.length);
+  }
+  return trimmed;
+}
+
 interface BackendContestResponse {
   id: number;
   title: string;
   description?: string | null;
   bannerUrl?: string | null;
   organizer?: string | null;
+  createdById?: string | null;
   categoryId?: number | null;
   categoryName?: string | null;
   startDate?: string | null;
@@ -21,6 +39,8 @@ interface BackendContestResponse {
   prizesJson?: string | null;
   judgeIdsJson?: string | null;
   status?: string | null;
+  participantCount?: number | null;
+  submissionCount?: number | null;
 }
 
 function parseJsonArray<T>(raw?: string | null): T[] {
@@ -45,45 +65,86 @@ function toLocalDateTime(dateStr?: string, endOfDay = false): string | null {
 }
 
 function normalizeStatus(rawStatus?: string | null): ContestStatus {
-  if (rawStatus === "ONGOING" || rawStatus === "UPCOMING" || rawStatus === "ENDED") {
-    return rawStatus;
-  }
+  if (rawStatus === "ACTIVE" || rawStatus === "ONGOING") return "ONGOING";
+  if (rawStatus === "ENDED") return "ENDED";
   return "UPCOMING";
 }
 
 function mapToContest(dto: BackendContestResponse): Contest {
   const parsedTags = parseJsonArray<string>(dto.tags);
+  const parsedCriteria = parseJsonArray<string>(dto.criteriaJson);
   return {
     id: String(dto.id),
     name: dto.title,
     title: dto.title,
     startDate: formatDateOnly(dto.startDate),
     endDate: formatDateOnly(dto.endDate),
-    participantCount: 0,
-    submissionCount: 0,
+    registrationDeadline: formatDateOnly(dto.registrationDeadline) || undefined,
+    judgingEndDate: formatDateOnly(dto.judgingEndDate) || undefined,
+    resultsDate: formatDateOnly(dto.resultsDate) || undefined,
+    participantCount: dto.participantCount ?? 0,
+    submissionCount: dto.submissionCount ?? 0,
     status: normalizeStatus(dto.status),
     tags: parsedTags.length > 0 ? parsedTags : dto.categoryName ? [dto.categoryName] : [],
     description: dto.description ?? undefined,
+    rules: dto.rules ?? undefined,
+    criteria: parsedCriteria.length > 0 ? parsedCriteria : undefined,
+    maxPhotosPerPerson: dto.maxPhotosPerPerson ?? undefined,
     prizes: parseJsonArray<Prize>(dto.prizesJson),
     judgeNames: parseJsonArray<string>(dto.judgeIdsJson),
     organizer: dto.organizer ?? undefined,
-    image: dto.bannerUrl ?? undefined,
+    createdById: dto.createdById ?? null,
+    image: resolveContestAssetUrl(dto.bannerUrl),
   };
 }
 
 export const contestService = {
+  uploadBanner: async (file: File): Promise<string> => {
+    const formData = new FormData();
+    formData.append("file", file);
+    const res = await request<{ url: string }>("/contests/banner", {
+      method: "POST",
+      body: formData,
+    });
+    return res.url;
+  },
   getContests: async (): Promise<Contest[]> => {
     const list = await request<BackendContestResponse[]>("/contests");
     return list.map(mapToContest);
   },
 
   getOverviewStats: async (): Promise<OverviewStats> => {
-    const list = await request<BackendContestResponse[]>("/contests");
+    interface ApiUserSummary {
+      id: string;
+      role?: string;
+    }
+    interface ApiOrganizerStats {
+      totalContests: number;
+      activeContests: number;
+      totalSubmissions: number;
+    }
+    const [contestsRes, orgStatsRes, usersRes, submissionsRes] = await Promise.allSettled([
+      request<BackendContestResponse[]>("/contests"),
+      request<ApiOrganizerStats>("/organizer/stats"),
+      request<ApiUserSummary[]>("/users"),
+      request<unknown[]>("/submissions"),
+    ]);
+
+    const contestList = contestsRes.status === "fulfilled" ? contestsRes.value : [];
+    const orgStats = orgStatsRes.status === "fulfilled" ? orgStatsRes.value : null;
+    const users = usersRes.status === "fulfilled" ? usersRes.value : [];
+    const managedSubs = submissionsRes.status === "fulfilled" ? submissionsRes.value : [];
+
+    const activeCount = contestList.filter(
+      (c) => c.status === "ACTIVE" || c.status === "ONGOING",
+    ).length;
+
     return {
-      ongoingContests: list.filter((c) => c.status === "ONGOING").length,
-      participants: 0,
-      submissions: 0,
-      judges: 0,
+      ongoingContests: activeCount || orgStats?.activeContests || 0,
+      participants: users.filter((u) => u.role === "PARTICIPANT").length,
+      submissions:
+        managedSubs.length > 0 ? managedSubs.length : (orgStats?.totalSubmissions ?? 0),
+      judges: users.filter((u) => u.role === "JUDGE").length,
     };
   },
 
@@ -104,7 +165,7 @@ export const contestService = {
       body: JSON.stringify({
         title: draft.name,
         description: draft.description,
-        bannerUrl: draft.image,
+        bannerUrl: normalizeBannerUrlForSave(draft.image),
         organizer: draft.organizer || "FilmContest Studio",
         startDate: toLocalDateTime(draft.startDate, false),
         endDate: toLocalDateTime(draft.endDate, true),
@@ -119,12 +180,21 @@ export const contestService = {
         judgeIdsJson: JSON.stringify(judgeIds ?? []),
       }),
     });
-    return mapToContest(created);
+    const mapped = mapToContest(created);
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new Event("filmcontest:contests-updated"));
+      window.dispatchEvent(new Event("storage"));
+    }
+    return mapped;
   },
 
   deleteContest: async (id: string): Promise<void> => {
     await request<void>(`/contests/${id}`, {
       method: "DELETE",
     });
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new Event("filmcontest:contests-updated"));
+      window.dispatchEvent(new Event("storage"));
+    }
   },
 };

@@ -16,6 +16,7 @@ import type {
 import { PRIZE_LABELS, type PublishedResult } from '../types/judgingAdmin';
 import { MOCK_CONTESTS } from '../mocks/organizerData';
 import { request } from './apiClient';
+import { API_BASE_URL } from './apiConfig';
 import { authService } from './authService';
 import {
   mockContests,
@@ -82,8 +83,19 @@ function toFilmMetadata(metadata: ApiFilmMetadata | null): FilmMetadata {
   };
 }
 
+function resolveJudgeAssetUrl(url: string): string {
+  if (url.startsWith('/api/')) {
+    return `${API_BASE_URL.replace(/\/api\/?$/, '')}${url}`;
+  }
+  return url;
+}
+
 function toAssignedSubmission(item: ApiAssignedSubmission): AssignedSubmission {
-  return { ...item, metadata: toFilmMetadata(item.metadata) };
+  return {
+    ...item,
+    imageUrls: (item.imageUrls ?? []).map(resolveJudgeAssetUrl),
+    metadata: toFilmMetadata(item.metadata),
+  };
 }
 
 function toJudgeContest(item: ApiJudgeContest): JudgeContest {
@@ -200,10 +212,12 @@ export function saveStoredEvaluations(evaluations: Evaluation[]) {
 function loadStoredProfile(): JudgeProfile {
   const authUser = authService.getCurrentUser();
   const isDemo = isDemoJudgeUser(authUser);
+  const pKey = authUser?.id ? `${JUDGE_PROFILE_STORAGE_KEY}::${authUser.id}` : null;
+  const aKey = authUser?.id ? `judge_avatar::${authUser.id}` : null;
   try {
-    const raw = localStorage.getItem(JUDGE_PROFILE_STORAGE_KEY);
+    const raw = pKey ? localStorage.getItem(pKey) : null;
     const parsed = raw ? JSON.parse(raw) : {};
-    const storedAvatar = (typeof window !== 'undefined' ? localStorage.getItem('judge_avatar') : null)
+    const storedAvatar = (aKey && typeof window !== 'undefined' ? localStorage.getItem(aKey) : null)
       || (typeof parsed.avatarUrl === 'string' && parsed.avatarUrl ? parsed.avatarUrl : null);
     const directAvatar: string | null = authUser?.avatar || authUser?.avatarUrl || storedAvatar || null;
 
@@ -243,8 +257,7 @@ function loadStoredProfile(): JudgeProfile {
       avatarUrl: authUser.avatar || authUser.avatarUrl || '',
     };
   }
-  const fallback = typeof window !== 'undefined' ? localStorage.getItem('judge_avatar') || '' : '';
-  return { ...mockProfile, avatarUrl: fallback };
+  return { ...mockProfile, avatarUrl: '' };
 }
 
 /**
@@ -691,9 +704,19 @@ export const judgeService = {
         avatarUrl: changes.avatarUrl !== undefined ? changes.avatarUrl : current.avatarUrl,
       };
       try {
-        localStorage.setItem(JUDGE_PROFILE_STORAGE_KEY, JSON.stringify(updated));
-        if (changes.avatarUrl !== undefined) {
-          localStorage.setItem('judge_avatar', changes.avatarUrl);
+        const authUser = authService.getCurrentUser();
+        const pKey = authUser?.id ? `${JUDGE_PROFILE_STORAGE_KEY}::${authUser.id}` : null;
+        const aKey = authUser?.id ? `judge_avatar::${authUser.id}` : null;
+        clearLegacyProfileStorage();
+        if (pKey) {
+          localStorage.setItem(pKey, JSON.stringify(updated));
+        }
+        if (aKey && changes.avatarUrl !== undefined) {
+          if (changes.avatarUrl) {
+            localStorage.setItem(aKey, changes.avatarUrl);
+          } else {
+            localStorage.removeItem(aKey);
+          }
         }
       } catch {}
       syncAuthSession(updated);
@@ -837,7 +860,11 @@ export const judgeService = {
   getAwardArchive: async (): Promise<AwardArchiveItem[]> => {
     try {
       const items = await request<ApiAwardArchiveItem[]>('/results/awards');
-      return items.map((item) => ({ ...item, metadata: toFilmMetadata(item.metadata) }));
+      return items.map((item) => ({
+        ...item,
+        imageUrl: item.imageUrl ? resolveJudgeAssetUrl(item.imageUrl) : item.imageUrl,
+        metadata: toFilmMetadata(item.metadata),
+      }));
     } catch {
       return [];
     }

@@ -65,6 +65,7 @@ const ACTION_LABELS: Record<string, string> = {
   USER_UNLOCKED: 'Mở khóa tài khoản',
   SYSTEM_SETTINGS_UPDATED: 'Cập nhật cấu hình hệ thống',
   CONTEST_RESULTS_PUBLISHED: 'Công bố kết quả cuộc thi',
+  ADMIN_MESSAGE_SENT: 'Gửi thông báo hệ thống',
 };
 
 function getLogCategory(targetType: string, action: string): LogCategory {
@@ -133,7 +134,32 @@ export interface AdminSystemStatus {
 }
 
 /** Khớp DTO NotificationResponse của backend (giống JudgeNotification). */
-export type AdminNotificationType = 'ASSIGNMENT' | 'DEADLINE' | 'NEW_SUBMISSION' | 'CRITERIA_UPDATE';
+export type AdminNotificationType = 'ASSIGNMENT' | 'DEADLINE' | 'NEW_SUBMISSION' | 'CRITERIA_UPDATE' | 'SYSTEM_MESSAGE';
+
+export interface AdminSentMessageItem {
+  id: string;
+  senderId: string;
+  targetSummary: string;
+  message: string;
+  sentAt: string;
+}
+
+export interface AdminBroadcastPayload {
+  title?: string;
+  message: string;
+  targetRoles?: Array<'JUDGE' | 'PARTICIPANT' | 'ORGANIZER' | 'ADMIN'>;
+  recipientIds?: string[];
+}
+
+export interface AdminBroadcastResult {
+  id: string;
+  senderId: string;
+  targetRoles: string[];
+  recipientCount: number;
+  title: string;
+  message: string;
+  sentAt: string;
+}
 
 export interface AdminNotification {
   id: string;
@@ -217,4 +243,12 @@ export const adminOperationsService = {
     const records = await request<ApiActivityLog[]>(`/admin/logs?page=${page}&size=${size}`);
     return records.map(mapActivityLog);
   },
+
+  getSentMessages: () => request<AdminSentMessageItem[]>('/admin/messages'),
+
+  sendBroadcastMessage: (payload: AdminBroadcastPayload) =>
+    request<AdminBroadcastResult>('/admin/messages', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
 };

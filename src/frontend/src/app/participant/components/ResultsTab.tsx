@@ -1,5 +1,11 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Trophy, CheckCircle2, FileText, ArrowRight, Sparkles, Bell, ArrowLeft, Star, Award } from 'lucide-react';
+import { authService } from '../../../services/authService';
+import { submissionService } from '../../../services/submissionService';
+import { judgeService } from '../../../services/judgeService';
+import { organizerJudgingService } from '../../../services/organizerJudgingService';
+import { API_BASE_URL } from '../../../services/apiConfig';
+import { participantStorageKey } from '../../../utils/participantStorage';
 
 export interface ResultItem {
   id: string;
@@ -62,29 +68,140 @@ const INITIAL_RESULTS: ResultItem[] = [
   }
 ];
 
+const PRIZE_LABELS: Record<string, string> = {
+  FIRST: 'Giải Nhất',
+  SECOND: 'Giải Nhì',
+  THIRD: 'Giải Ba',
+  HONORABLE: 'Giải Khuyến Khích',
+};
+
+function resolveResultImageUrl(url?: string | null): string {
+  if (!url) return 'https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&q=80';
+  if (url.startsWith('/api/')) {
+    return `${API_BASE_URL.replace(/\/api\/?$/, '')}${url}`;
+  }
+  return url;
+}
+
 export function ResultsTab() {
-  const [resultsList, setResultsList] = useState<ResultItem[]>(INITIAL_RESULTS);
+  const [resultsList, setResultsList] = useState<ResultItem[]>(() => (authService.getCurrentUser() ? [] : INITIAL_RESULTS));
+  const [isLoading, setIsLoading] = useState<boolean>(false);
   const [selectedResult, setSelectedResult] = useState<ResultItem | null>(null);
   const [showCelebration, setShowCelebration] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
-  useEffect(() => {
+  const loadResults = useCallback(async () => {
+    const authUser = authService.getCurrentUser();
+    if (!authUser) {
+      setResultsList(INITIAL_RESULTS);
+      return;
+    }
+
+    setIsLoading(true);
     try {
-      const savedEntries = localStorage.getItem('participant_entries');
+      const apiResults: ResultItem[] = [];
+      const seenSubmissionIds = new Set<string>();
+
+      if (authService.getToken()) {
+        const mySubs = await submissionService.getMySubmissionsRaw().catch(() => []);
+        const mySubmissionIds = new Set(mySubs.map((s) => s.id));
+        const myNameLower = (authUser.fullName || '').trim().toLowerCase();
+
+        // 1. Kiểm tra kết quả công bố theo các cuộc thi thí sinh đã nộp bài
+        const contestIds = [...new Set(mySubs.map((s) => s.contestId).filter(Boolean))];
+        if (contestIds.length > 0) {
+          const contestMap = new Map(mySubs.map((s) => [s.contestId, s.contestTitle || `Cuộc thi #${s.contestId}`]));
+          const perContest = await Promise.allSettled(
+            contestIds.map(async (cid) => ({
+              contestId: cid,
+              rows: await organizerJudgingService.getResults(cid),
+            })),
+          );
+          for (const outcome of perContest) {
+            if (outcome.status !== 'fulfilled') continue;
+            for (const row of outcome.value.rows) {
+              if (!mySubmissionIds.has(row.submissionId)) continue;
+              if (seenSubmissionIds.has(row.submissionId)) continue;
+              seenSubmissionIds.add(row.submissionId);
+              const scoreNum = Number(row.averageScore ?? 0);
+              apiResults.push({
+                id: row.submissionId,
+                contestName: contestMap.get(outcome.value.contestId) || `Cuộc thi #${outcome.value.contestId}`,
+                artworkTitle: row.title,
+                prize: row.prizeRank ? (PRIZE_LABELS[row.prizeRank] ?? row.prizeRank) : 'Đã công bố kết quả',
+                rankInfo: `Hạng ${row.ranking}`,
+                status: 'Đã công bố chính thức',
+                score: scoreNum.toFixed(1),
+                imageUrl: resolveResultImageUrl(row.imageUrl),
+                date: row.publishedAt ? row.publishedAt.slice(0, 10) : 'Mới công bố',
+                judgeName: 'Hội đồng Giám khảo',
+                judgeComment: 'Điểm tổng hợp chính thức từ Hội đồng Giám khảo sau khi Ban tổ chức công bố kết quả.',
+                category: row.category || 'Nhiếp ảnh Phim',
+                criteriaScores: {
+                  composition: `${(scoreNum * 0.22).toFixed(1)} / 20`,
+                  lighting: `${(scoreNum * 0.20).toFixed(1)} / 20`,
+                  content: `${(scoreNum * 0.20).toFixed(1)} / 20`,
+                  technique: `${(scoreNum * 0.19).toFixed(1)} / 20`,
+                  creativity: `${(scoreNum * 0.19).toFixed(1)} / 20`,
+                },
+              });
+            }
+          }
+        }
+
+        // 2. Bổ sung từ kho giải thưởng công khai (/api/results/awards) nếu khớp bài của thí sinh hoặc tên tác giả
+        const awards = await judgeService.getAwardArchive().catch(() => []);
+        for (const award of awards) {
+          if (seenSubmissionIds.has(award.submissionId)) continue;
+          const isMine =
+            mySubmissionIds.size > 0
+              ? mySubmissionIds.has(award.submissionId)
+              : myNameLower !== '' && (award.authorName || '').trim().toLowerCase() === myNameLower;
+          if (!isMine) continue;
+          seenSubmissionIds.add(award.submissionId);
+          const scoreNum = Number(award.averageScore ?? 0);
+          apiResults.push({
+            id: award.submissionId,
+            contestName: award.contestTitle,
+            artworkTitle: award.title,
+            prize: PRIZE_LABELS[award.prizeRank] ?? String(award.prizeRank),
+            rankInfo: `Hạng ${award.ranking}`,
+            status: 'Đã công bố chính thức',
+            score: scoreNum.toFixed(1),
+            imageUrl: resolveResultImageUrl(award.imageUrl),
+            date: award.publishedAt ? award.publishedAt.slice(0, 10) : String(award.year),
+            judgeName: 'Hội đồng Giám khảo',
+            judgeComment: 'Tác phẩm đạt giải đã được Ban tổ chức công bố vào Kho dữ liệu giải thưởng.',
+            category: award.category || 'Nhiếp ảnh Phim',
+            criteriaScores: {
+              composition: `${(scoreNum * 0.22).toFixed(1)} / 20`,
+              lighting: `${(scoreNum * 0.20).toFixed(1)} / 20`,
+              content: `${(scoreNum * 0.20).toFixed(1)} / 20`,
+              technique: `${(scoreNum * 0.19).toFixed(1)} / 20`,
+              creativity: `${(scoreNum * 0.19).toFixed(1)} / 20`,
+            },
+          });
+        }
+      }
+
+      // 3. Hợp nhất với bài đã chấm trong storage riêng của đúng tài khoản hiện tại (nếu có)
+      const localGraded: ResultItem[] = [];
+      const savedEntries = localStorage.getItem(participantStorageKey('participant_entries'));
       if (savedEntries) {
         const parsedEntries: StoredEntryItem[] = JSON.parse(savedEntries);
         if (Array.isArray(parsedEntries)) {
-          const gradedEntries = parsedEntries.filter((item: StoredEntryItem) => item.status === 'Đã chấm');
-
-          const convertedGraded: ResultItem[] = gradedEntries.map((item: StoredEntryItem, idx: number) => {
+          for (const [idx, item] of parsedEntries.entries()) {
+            if (item.status !== 'Đã chấm') continue;
+            const entryId = item.id || `res-graded-${idx}`;
+            if (seenSubmissionIds.has(entryId)) continue;
             const rawScore = Number(item.score || 85);
-            return {
-              id: item.id || `res-graded-${idx}`,
+            localGraded.push({
+              id: entryId,
               contestName: item.contestTitle || 'Cuộc thi Phim Analog',
               artworkTitle: item.title || 'Tác phẩm',
               prize: item.prize || 'Đã hoàn thành chấm điểm',
-              rankInfo: item.rankInfo || 'Top Đánh Giá Khảo Sát',
+              rankInfo: item.rankInfo || 'Đã công bố',
               status: 'Đã công bố chính thức',
               score: item.score ? String(item.score) : '88.0',
               imageUrl: item.photoUrl || '',
@@ -97,19 +214,37 @@ export function ResultsTab() {
                 lighting: `${(rawScore * 0.20).toFixed(1)} / 20`,
                 content: `${(rawScore * 0.20).toFixed(1)} / 20`,
                 technique: `${(rawScore * 0.19).toFixed(1)} / 20`,
-                creativity: `${(rawScore * 0.19).toFixed(1)} / 20`
-              }
-            };
-          });
-
-          const combined = [...convertedGraded, ...INITIAL_RESULTS.filter(res => !convertedGraded.some(g => g.artworkTitle === res.artworkTitle))];
-          setResultsList(combined);
+                creativity: `${(rawScore * 0.19).toFixed(1)} / 20`,
+              },
+            });
+          }
         }
       }
-    } catch (e) {
-      console.error(e);
+
+      setResultsList([...apiResults, ...localGraded]);
+    } catch {
+      setResultsList([]);
+    } finally {
+      setIsLoading(false);
     }
   }, []);
+
+  useEffect(() => {
+    void loadResults();
+    const onRefresh = () => {
+      void loadResults();
+    };
+    window.addEventListener('authChanged', onRefresh);
+    window.addEventListener('filmcontest:published-results-updated', onRefresh);
+    window.addEventListener('filmcontest:submissions-updated', onRefresh);
+    window.addEventListener('storage', onRefresh);
+    return () => {
+      window.removeEventListener('authChanged', onRefresh);
+      window.removeEventListener('filmcontest:published-results-updated', onRefresh);
+      window.removeEventListener('filmcontest:submissions-updated', onRefresh);
+      window.removeEventListener('storage', onRefresh);
+    };
+  }, [loadResults]);
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -364,7 +499,20 @@ export function ResultsTab() {
         <p className="text-xs text-slate-500 leading-relaxed">Xem kết quả chính thức, bảng điểm chi tiết và nhận xét từ Hội đồng Giám khảo quốc tế.</p>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+      {isLoading ? (
+        <div className="bg-white rounded-xl border border-slate-200 p-8 text-center text-sm text-slate-500">
+          Đang tải kết quả cuộc thi từ hệ thống...
+        </div>
+      ) : resultsList.length === 0 ? (
+        <div className="bg-white rounded-xl border border-dashed border-slate-300 p-10 text-center space-y-2">
+          <Trophy className="w-10 h-10 text-slate-300 mx-auto" />
+          <p className="text-base font-bold text-slate-800">Chưa có kết quả hoặc giải thưởng nào</p>
+          <p className="text-xs text-slate-500 max-w-md mx-auto">
+            Khi bạn nộp tác phẩm tham gia cuộc thi và Ban tổ chức chính thức công bố kết quả, bảng điểm và giải thưởng của bạn sẽ hiển thị tại đây.
+          </p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
         {resultsList.map((res) => (
           <div
             key={res.id}
@@ -408,7 +556,8 @@ export function ResultsTab() {
             </div>
           </div>
         ))}
-      </div>
+        </div>
+      )}
     </div>
   );
 }

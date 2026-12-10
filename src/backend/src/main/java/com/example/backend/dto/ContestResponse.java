@@ -25,7 +25,10 @@ public class ContestResponse {
     private String prizesJson;
     private String judgeIdsJson;
     private ContestStatus status;
+    private String createdById;
     private LocalDateTime createdAt;
+    private int participantCount;
+    private int submissionCount;
 
     public ContestResponse() {
     }
@@ -188,5 +191,29 @@ public class ContestResponse {
 
     public void setJudgeIdsJson(String judgeIdsJson) {
         this.judgeIdsJson = judgeIdsJson;
+    }
+
+    public String getCreatedById() {
+        return createdById;
+    }
+
+    public void setCreatedById(String createdById) {
+        this.createdById = createdById;
+    }
+
+    public int getParticipantCount() {
+        return participantCount;
+    }
+
+    public void setParticipantCount(int participantCount) {
+        this.participantCount = participantCount;
+    }
+
+    public int getSubmissionCount() {
+        return submissionCount;
+    }
+
+    public void setSubmissionCount(int submissionCount) {
+        this.submissionCount = submissionCount;
     }
 }

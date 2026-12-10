@@ -18,10 +18,12 @@ public record SubmissionSummaryResponse(
 ) {
     public static SubmissionSummaryResponse fromEntity(Submission submission) {
         FilmMetadata metadata = submission.getMetadata();
+        String rawId = submission.getId();
+        String shortId = rawId != null && rawId.length() > 8 ? rawId.substring(0, 8) : String.valueOf(rawId);
         return new SubmissionSummaryResponse(
-                submission.getId(),
+                rawId,
                 // Cùng quy ước mã bài với SubmissionResponse của tv3
-                "SUB-" + submission.getId().substring(0, 8),
+                "SUB-" + shortId,
                 submission.getTitle(),
                 submission.getCategory(),
                 submission.getImageUrl(),

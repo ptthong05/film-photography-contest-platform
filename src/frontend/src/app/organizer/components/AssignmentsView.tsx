@@ -133,6 +133,28 @@ export function AssignmentsView(_props: OrganizerViewProps) {
     void Promise.all(contestsQuery.data.map((contest) => loadSetup(contest.id).catch(() => undefined)));
   }, [contestsQuery.data, loadSetup]);
 
+  useEffect(() => {
+    const refresh = () => {
+      void contestsQuery.refetch();
+      void assignmentsQuery.refetch();
+      if (contestsQuery.data) {
+        void Promise.all(contestsQuery.data.map((contest) => loadSetup(contest.id).catch(() => undefined)));
+      }
+    };
+    window.addEventListener("filmcontest:submissions-updated", refresh);
+    window.addEventListener("filmcontest:contests-updated", refresh);
+    return () => {
+      window.removeEventListener("filmcontest:submissions-updated", refresh);
+      window.removeEventListener("filmcontest:contests-updated", refresh);
+    };
+  }, [contestsQuery, assignmentsQuery, loadSetup]);
+
+  useEffect(() => {
+    if (dialog && dialogContestId) {
+      void loadSetup(dialogContestId).catch(() => undefined);
+    }
+  }, [dialog, dialogContestId, loadSetup]);
+
   const contestById = (id: string) => contests.find((contest) => contest.id === id);
   const judgeById = (id: string) => judges.find((judge) => judge.id === id);
   const submissionsOf = (contest?: Contest): Submission[] =>
@@ -188,22 +210,37 @@ export function AssignmentsView(_props: OrganizerViewProps) {
     showToast("Đã lưu tiêu chí chấm điểm", "success");
   };
 
-  /** Mỗi giám khảo được chọn chấm toàn bộ bài đã duyệt của cuộc thi (backend gộp vào phân công sẵn có) */
-  const confirmAssignment = async (assignedDeadline?: string) => {
-    if (!selectedContest || !selectedJudges.length || !eligibleSubmissions.length) return;
+  /** Gửi phân công theo đúng phương thức phân bổ đã chọn (tất cả cùng chấm / chia đều / theo chuyên môn) */
+  const confirmAssignment = async (
+    assignedDeadline?: string,
+    perJudgeAssignments?: { judgeId: string; submissionIds: string[] }[],
+  ) => {
+    if (!selectedContest || !eligibleSubmissions.length) return;
+    const targets =
+      perJudgeAssignments && perJudgeAssignments.length > 0
+        ? perJudgeAssignments.filter((item) => item.submissionIds.length > 0)
+        : selectedJudges.map((judge) => ({
+            judgeId: judge.id,
+            submissionIds: eligibleSubmissions.map((submission) => submission.id),
+          }));
+    if (targets.length === 0) return;
+
     setIsSubmitting(true);
     try {
-      for (const judge of selectedJudges) {
+      for (const item of targets) {
         await organizerJudgingService.assign({
           contestId: selectedContest.id,
-          judgeId: judge.id,
-          submissionIds: eligibleSubmissions.map((submission) => submission.id),
+          judgeId: item.judgeId,
+          submissionIds: item.submissionIds,
           deadline: assignedDeadline || undefined,
         });
       }
       // Backend tự tạo thông báo phân công cho từng giám khảo
       await Promise.all([assignmentsQuery.refetch(), loadSetup(selectedContest.id)]);
-      showToast(`Đã phân công ${selectedJudges.length} giám khảo chấm ${eligibleSubmissions.length} bài cuộc thi "${selectedContest.name}"`, 'success');
+      showToast(
+        `Đã phân công ${targets.length} giám khảo chấm bài cuộc thi "${selectedContest.name}"`,
+        'success',
+      );
       setDialog(null);
     } catch (err: unknown) {
       showToast(errorMessage(err, "Không phân công được"), "error");
@@ -277,7 +314,7 @@ export function AssignmentsView(_props: OrganizerViewProps) {
           criteria={selectedSetup?.criteria ?? []}
           onSaveCriteria={saveCriteria}
           isSubmitting={isSubmitting}
-          onConfirm={(deadline) => void confirmAssignment(deadline)}
+          onConfirm={(deadline, perJudgeAssignments) => void confirmAssignment(deadline, perJudgeAssignments)}
           onBack={() => setDialog(null)}
         />
       </>

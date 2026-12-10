@@ -49,11 +49,14 @@ export function JudgesView({ onNavigate }: OrganizerViewProps) {
   useEffect(() => { setLocalJudges(seedOrganizerJudgesOnce()); }, []);
   const judges = useMemo(() => {
     const map = new Map<string, Judge>();
+    const seenEmails = new Set<string>();
     for (const judge of judgesQuery.data ?? []) {
       map.set(judge.id, judge);
+      if (judge.email) seenEmails.add(judge.email.toLowerCase());
     }
     for (const judge of localJudges) {
-      if (!map.has(judge.id)) {
+      const emailKey = (judge.email ?? "").toLowerCase();
+      if (!map.has(judge.id) && (!emailKey || !seenEmails.has(emailKey))) {
         map.set(judge.id, judge);
       }
     }

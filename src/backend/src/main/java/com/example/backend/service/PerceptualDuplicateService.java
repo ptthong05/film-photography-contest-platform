@@ -8,7 +8,12 @@ import java.io.IOException;
 import java.time.Instant;
 import java.util.Comparator;
 import java.util.HexFormat;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 import javax.imageio.ImageIO;
 
@@ -17,8 +22,10 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.example.backend.dto.AiAnalysisResultResponse;
 import com.example.backend.entity.AiAnalysisResult;
+import com.example.backend.entity.Submission;
 import com.example.backend.enums.AiAnalysisStatus;
 import com.example.backend.repository.AiAnalysisResultRepository;
+import com.example.backend.repository.SubmissionRepository;
 
 /** Flags visually similar submissions with pHash; it never makes moderation decisions. */
 @Service
@@ -67,6 +74,51 @@ public class PerceptualDuplicateService {
         }
         result.setStatus(AiAnalysisStatus.QUEUED);
         return analysisRepository.save(result);
+    }
+
+    public record PrecheckMatch(
+            boolean duplicateDetected,
+            double similarityScore,
+            String matchedSubmissionId,
+            String matchedContestId) {
+    }
+
+    /**
+     * Kiểm tra trùng ảnh bằng pHash trên toàn hệ thống (cả trong cùng cuộc thi lẫn chéo cuộc thi)
+     * trước khi lưu bài, chỉ đối chiếu với các bài hiện còn tồn tại trong bảng submissions.
+     */
+    @Transactional(readOnly = true)
+    public PrecheckMatch precheckAcrossContests(byte[] imageBytes, SubmissionRepository submissionRepository) {
+        try {
+            long hash = perceptualHash(imageBytes);
+            List<AiAnalysisResult> candidates = analysisRepository.findByPerceptualHashIsNotNull();
+            if (candidates.isEmpty()) {
+                return new PrecheckMatch(false, 0.0, null, null);
+            }
+            Set<String> candidateIds = candidates.stream()
+                    .map(AiAnalysisResult::getSubmissionId)
+                    .collect(Collectors.toSet());
+            Map<String, Submission> existingById = submissionRepository.findAllById(candidateIds).stream()
+                    .collect(Collectors.toMap(Submission::getId, Function.identity()));
+
+            return candidates.stream()
+                    .filter(previous -> existingById.containsKey(previous.getSubmissionId()))
+                    .map(previous -> new Similarity(previous,
+                            similarity(hash, Long.parseUnsignedLong(previous.getPerceptualHash(), 16))))
+                    .max(Comparator.comparingDouble(Similarity::score))
+                    .map(best -> {
+                        boolean dup = best.score() >= DUPLICATE_REVIEW_THRESHOLD;
+                        Submission matched = existingById.get(best.result().getSubmissionId());
+                        return new PrecheckMatch(
+                                dup,
+                                best.score(),
+                                dup ? matched.getId() : null,
+                                dup ? matched.getContestId() : null);
+                    })
+                    .orElse(new PrecheckMatch(false, 0.0, null, null));
+        } catch (IOException | IllegalArgumentException ex) {
+            return new PrecheckMatch(false, 0.0, null, null);
+        }
     }
 
     @Transactional(readOnly = true)

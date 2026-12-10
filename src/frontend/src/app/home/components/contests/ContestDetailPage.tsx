@@ -1,10 +1,11 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import type { Portal } from '../../../../types/portal';
 import { Navbar } from '../Navbar';
 import { Footer } from '../Footer';
-import type { ContestDetailData } from './data';
-import { ALL_CONTESTS, DEFAULT_PRIZES_TEMPLATE } from './data';
-import { getAllUnifiedContests } from '../../../../services/contestSyncService';
+import type { ContestDetailData, PrizeItem } from './data';
+import { contestService } from '../../../../services/contestService';
+import type { Contest } from '../../../../types/contest';
+import { formatDate } from '../../../../utils/formatDate';
 import {
   Calendar,
   Users,
@@ -29,8 +30,61 @@ interface ContestDetailPageProps {
   onOpenWinningPhotos?: () => void;
 }
 
+const DEFAULT_BANNER = 'https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?auto=format&fit=crop&w=1200&q=80';
+const DEFAULT_RULES = [
+  'Tác phẩm bắt buộc phải được chụp bằng máy ảnh cơ học sử dụng film analog.',
+  'Chấp nhận ảnh scan từ file âm bản độ phân giải cao, không can thiệp AI tạo sinh.',
+  'Thí sinh phải giữ file âm bản gốc (negative) để đối chứng khi Ban tổ chức yêu cầu.',
+];
+
+function mapContestToDetailData(item: Contest): ContestDetailData {
+  const status: ContestDetailData['status'] =
+    item.status === 'ENDED' ? 'ended' : item.status === 'UPCOMING' ? 'upcoming' : 'active';
+  const statusLabel =
+    status === 'ended' ? 'Đã kết thúc' : status === 'upcoming' ? 'Sắp diễn ra' : 'Đang diễn ra';
+  const parsedRules = (item.rules || '')
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean);
+
+  return {
+    id: item.id,
+    title: item.name || item.title || 'Cuộc thi nhiếp ảnh phim',
+    status,
+    statusLabel,
+    image: item.image || DEFAULT_BANNER,
+    startDate: item.startDate ? formatDate(item.startDate) : '—',
+    endDate: item.endDate ? formatDate(item.endDate) : '—',
+    participantsCount: item.participantCount ?? 0,
+    categories: item.tags && item.tags.length > 0 ? item.tags : ['Nhiếp ảnh phim'],
+    description: item.description || 'Cuộc thi nhiếp ảnh phim truyền thống.',
+    organizer: {
+      name: item.organizer || 'Ban tổ chức FilmContest',
+      avatar: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=200&q=80',
+      role: 'Đơn vị tổ chức',
+    },
+    judges: (item.judgeNames ?? []).map((name) => ({
+      name,
+      avatar: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=200&q=80',
+      title: 'Thành viên Hội đồng Giám khảo',
+    })),
+    rules: parsedRules.length > 0 ? parsedRules : DEFAULT_RULES,
+    prizes: (item.prizes ?? []).map((p, i) => ({
+      rank: i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : '🏅',
+      name: p.name,
+      reward: p.reward,
+    })),
+    timeline: [
+      { title: 'Bắt đầu nhận bài', date: item.startDate ? formatDate(item.startDate) : '—' },
+      { title: 'Hạn cuối nhận bài', date: item.endDate ? formatDate(item.endDate) : '—' },
+      { title: 'Chấm điểm', date: item.judgingEndDate ? formatDate(item.judgingEndDate) : 'Sau khi đóng cổng nộp bài' },
+      { title: 'Công bố kết quả', date: item.resultsDate ? formatDate(item.resultsDate) : 'Sau khi hoàn tất chấm' },
+    ],
+  };
+}
+
 export function ContestDetailPage({
-  contestId = 'analog-moments-2025',
+  contestId = '',
   onGoHome,
   onGoContests,
   onSelectPortal,
@@ -40,6 +94,36 @@ export function ContestDetailPage({
 }: ContestDetailPageProps) {
   const [activeTab, setActiveTab] = useState<'info' | 'rules' | 'prizes'>('info');
   const [likedPast, setLikedPast] = useState<Record<string, boolean>>({});
+  const [contest, setContest] = useState<ContestDetailData | null>(null);
+  const [isLoading, setIsLoading] = useState<boolean>(true);
+
+  const loadContest = useCallback(async () => {
+    setIsLoading(true);
+    try {
+      const list = await contestService.getContests();
+      const found = list.find(
+        (c) => c.id === contestId || (c.name || '').toLowerCase() === contestId.toLowerCase(),
+      ) ?? null;
+      setContest(found ? mapContestToDetailData(found) : null);
+    } catch {
+      setContest(null);
+    } finally {
+      setIsLoading(false);
+    }
+  }, [contestId]);
+
+  useEffect(() => {
+    void loadContest();
+    const handleUpdate = () => {
+      void loadContest();
+    };
+    window.addEventListener('filmcontest:contests-updated', handleUpdate);
+    window.addEventListener('storage', handleUpdate);
+    return () => {
+      window.removeEventListener('filmcontest:contests-updated', handleUpdate);
+      window.removeEventListener('storage', handleUpdate);
+    };
+  }, [loadContest]);
 
   const handleToggleLikePast = (e: React.MouseEvent, id: string) => {
     e.stopPropagation();
@@ -49,43 +133,55 @@ export function ContestDetailPage({
     }));
   };
 
-  // Find contest data by id or fallback to the first contest
-  const unifiedList = getAllUnifiedContests();
-  const matchedUnified = unifiedList.find((c) => c.id === contestId || c.name.toLowerCase() === contestId.toLowerCase());
-  const fallbackContest = ALL_CONTESTS.find((c) => c.id === contestId) || ALL_CONTESTS[0];
+  if (isLoading) {
+    return (
+      <div className="min-h-screen bg-slate-50 text-slate-800 flex flex-col font-sans">
+        <Navbar
+          activeTab="Cuộc thi"
+          onGoHome={onGoHome}
+          onNavigateTab={(tab) => {
+            if (tab === 'Trang chủ') onGoHome();
+            if (tab === 'Cuộc thi') onGoContests();
+          }}
+          onLoginClick={() => onOpenAuth('LOGIN')}
+          onRegisterClick={() => onOpenAuth('REGISTER')}
+        />
+        <main className="flex-1 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 w-full text-center text-sm text-slate-500">
+          Đang tải thông tin cuộc thi từ cơ sở dữ liệu...
+        </main>
+        <Footer onSelectPortal={onSelectPortal} />
+      </div>
+    );
+  }
 
-  const contest: ContestDetailData = matchedUnified
-    ? {
-        id: matchedUnified.id,
-        title: matchedUnified.name,
-        status: matchedUnified.status === 'ENDED' ? 'ended' : matchedUnified.status === 'UPCOMING' ? 'upcoming' : 'active',
-        statusLabel: matchedUnified.status === 'ENDED' ? 'Đã kết thúc' : matchedUnified.status === 'UPCOMING' ? 'Sắp diễn ra' : 'Đang diễn ra',
-        image: matchedUnified.image || fallbackContest.image,
-        startDate: matchedUnified.startDate,
-        endDate: matchedUnified.endDate,
-        participantsCount: matchedUnified.participantCount || 250,
-        categories: matchedUnified.tags || ['Nhiếp ảnh phim'],
-        description: matchedUnified.description || fallbackContest.description,
-        organizer: fallbackContest.organizer,
-        judges: fallbackContest.judges,
-        rules: fallbackContest.rules,
-        prizes: matchedUnified.prizes && matchedUnified.prizes.length > 0
-          ? matchedUnified.prizes.map((p, i) => ({
-              rank: i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : '🏅',
-              name: p.name,
-              reward: p.reward,
-            }))
-          : fallbackContest.prizes,
-        timeline: [
-          { title: 'Bắt đầu nhận bài', date: matchedUnified.startDate },
-          { title: 'Hạn cuối nhận bài', date: matchedUnified.endDate },
-          { title: 'Chấm điểm', date: `${matchedUnified.endDate} - 10 ngày sau` },
-          { title: 'Công bố kết quả', date: 'Sau khi hoàn tất chấm' },
-        ],
-        pastPhotos: fallbackContest.pastPhotos,
-        faqs: fallbackContest.faqs,
-      }
-    : fallbackContest;
+  if (!contest) {
+    return (
+      <div className="min-h-screen bg-slate-50 text-slate-800 flex flex-col font-sans">
+        <Navbar
+          activeTab="Cuộc thi"
+          onGoHome={onGoHome}
+          onNavigateTab={(tab) => {
+            if (tab === 'Trang chủ') onGoHome();
+            if (tab === 'Cuộc thi') onGoContests();
+          }}
+          onLoginClick={() => onOpenAuth('LOGIN')}
+          onRegisterClick={() => onOpenAuth('REGISTER')}
+        />
+        <main className="flex-1 max-w-3xl mx-auto px-4 py-16 text-center space-y-4">
+          <h2 className="text-xl font-bold text-slate-900">Không tìm thấy cuộc thi</h2>
+          <p className="text-sm text-slate-500">Cuộc thi này không tồn tại hoặc đã bị xóa khỏi hệ thống.</p>
+          <button
+            type="button"
+            onClick={onGoContests}
+            className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 cursor-pointer"
+          >
+            Quay lại danh sách cuộc thi
+          </button>
+        </main>
+        <Footer onSelectPortal={onSelectPortal} />
+      </div>
+    );
+  }
 
   const handleRegisterContest = () => {
     onOpenAuth('REGISTER');
@@ -100,8 +196,6 @@ export function ContestDetailPage({
   const defaultTimeline = contest.timeline || [
     { title: 'Bắt đầu nhận bài', date: contest.startDate },
     { title: 'Hạn cuối nhận bài', date: contest.endDate },
-    { title: 'Chấm điểm', date: '01/10/2025 - 10/10/2025' },
-    { title: 'Công bố kết quả', date: '15/10/2025' },
   ];
 
   return (
@@ -325,7 +419,7 @@ export function ContestDetailPage({
 
         {/* Tab Giải thưởng */}
         {activeTab === 'prizes' && (() => {
-          const displayPrizes = contest.prizes && contest.prizes.length > 0 ? contest.prizes : DEFAULT_PRIZES_TEMPLATE;
+          const displayPrizes: PrizeItem[] = contest.prizes ?? [];
           return (
             <div className="bg-white p-6 sm:p-8 rounded-3xl border border-slate-200/90 shadow-xs space-y-6">
               <div className="flex flex-wrap items-center justify-between gap-3">
@@ -338,9 +432,13 @@ export function ContestDetailPage({
                 </span>
               </div>
 
-              {/* Dynamic Responsive Grid for 1, 2, 3, 4, 5, 6, or more prizes */}
+              {displayPrizes.length === 0 ? (
+                <p className="py-8 text-center text-sm text-slate-500">
+                  Ban tổ chức chưa cập nhật cơ cấu giải thưởng cho cuộc thi này.
+                </p>
+              ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
-                {displayPrizes.map((prize, idx) => (
+                {displayPrizes.map((prize: PrizeItem, idx: number) => (
                   <div
                     key={idx}
                     className="p-5 rounded-2xl border border-amber-200/90 bg-gradient-to-br from-amber-50/40 via-white to-amber-50/20 hover:border-amber-400 hover:shadow-md transition-all flex items-start gap-4 group"
@@ -366,6 +464,7 @@ export function ContestDetailPage({
                   </div>
                 ))}
               </div>
+              )}
             </div>
           );
         })()}

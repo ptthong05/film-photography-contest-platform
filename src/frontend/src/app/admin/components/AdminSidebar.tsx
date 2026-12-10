@@ -15,6 +15,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { readAdminDemoProfile } from '../views/ProfileView';
+import { useSystemConfig } from '../../../services/systemConfigService';
 
 // Danh sách màn hình thuộc riêng khu vực Admin.
 export type AdminView =
@@ -59,15 +60,12 @@ export function AdminSidebar({
   adminName = 'Quản trị viên',
   className = '',
 }: AdminSidebarProps) {
-  const [avatarUrl, setAvatarUrl] = useState<string | null>(() => {
-    const prof = readAdminDemoProfile();
-    return prof.avatarDataUrl || (typeof window !== 'undefined' ? localStorage.getItem('admin_avatar') : null);
-  });
+  const systemConfig = useSystemConfig();
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(() => readAdminDemoProfile().avatarDataUrl);
 
   useEffect(() => {
     const handleProfileSync = () => {
-      const prof = readAdminDemoProfile();
-      setAvatarUrl(prof.avatarDataUrl || (typeof window !== 'undefined' ? localStorage.getItem('admin_avatar') : null));
+      setAvatarUrl(readAdminDemoProfile().avatarDataUrl);
     };
     window.addEventListener('adminProfileUpdated', handleProfileSync);
     window.addEventListener('userNameChanged', handleProfileSync);
@@ -84,11 +82,19 @@ export function AdminSidebar({
       className={`sticky top-0 flex h-screen w-60 shrink-0 flex-col bg-[#0B356B] text-white ${className}`}
     >
       <div className="flex items-center gap-3 border-b border-white/15 px-4 pb-5 pt-6">
-        <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-600">
-          <Camera size={22} aria-hidden="true" />
-        </span>
-        <div>
-          <p className="text-base font-bold leading-5">FilmContest</p>
+        {systemConfig.logoDataUrl ? (
+          <img
+            src={systemConfig.logoDataUrl}
+            alt={systemConfig.platformName}
+            className="h-10 w-10 shrink-0 rounded-xl bg-white object-contain p-0.5"
+          />
+        ) : (
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-600">
+            <Camera size={22} aria-hidden="true" />
+          </span>
+        )}
+        <div className="min-w-0">
+          <p className="truncate text-base font-bold leading-5">{systemConfig.platformName}</p>
           <p className="mt-0.5 text-[10px] font-semibold tracking-[0.14em] text-blue-200">
             ADMIN PANEL
           </p>

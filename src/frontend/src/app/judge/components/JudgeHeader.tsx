@@ -12,6 +12,7 @@ const TYPE_TITLES: Record<JudgeNotificationType, string> = {
   DEADLINE: 'Nhắc hạn chấm',
   NEW_SUBMISSION: 'Bài dự thi mới',
   CRITERIA_UPDATE: 'Cập nhật tiêu chí',
+  SYSTEM_MESSAGE: 'Thông báo từ Quản trị viên',
 };
 
 interface JudgeHeaderProps {
