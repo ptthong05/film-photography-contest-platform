@@ -17,6 +17,7 @@ export interface Contest {
   participantCount: number;
   submissionCount: number;
   status: ContestStatus;
+  categoryName?: string;
   tags?: string[];
   description?: string;
   rules?: string;

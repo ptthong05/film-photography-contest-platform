@@ -1,10 +1,13 @@
 package com.example.backend.config;
 
+import java.text.Normalizer;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.context.annotation.Profile;
 import org.springframework.core.Ordered;
@@ -18,9 +21,11 @@ import com.example.backend.entity.Category;
 import com.example.backend.entity.Contest;
 import com.example.backend.entity.ContestResult;
 import com.example.backend.entity.FilmMetadata;
+import com.example.backend.entity.MasterDataItem;
 import com.example.backend.entity.Submission;
 import com.example.backend.enums.AiAnalysisStatus;
 import com.example.backend.enums.ContestStatus;
+import com.example.backend.enums.MasterDataType;
 import com.example.backend.enums.PrizeRank;
 import com.example.backend.enums.SubmissionStatus;
 import com.example.backend.repository.ActivityLogRepository;
@@ -28,6 +33,7 @@ import com.example.backend.repository.AiAnalysisResultRepository;
 import com.example.backend.repository.CategoryRepository;
 import com.example.backend.repository.ContestRepository;
 import com.example.backend.repository.ContestResultRepository;
+import com.example.backend.repository.MasterDataRepository;
 import com.example.backend.repository.SubmissionRepository;
 import com.example.backend.repository.UserRepository;
 import com.example.backend.entity.User;
@@ -61,6 +67,12 @@ public class DemoContestSeeder implements CommandLineRunner {
     private final ContestResultRepository contestResultRepository;
     private final AiAnalysisResultRepository aiAnalysisResultRepository;
     private final ActivityLogRepository activityLogRepository;
+    private MasterDataRepository masterDataRepository;
+
+    @Autowired(required = false)
+    public void setMasterDataRepository(MasterDataRepository masterDataRepository) {
+        this.masterDataRepository = masterDataRepository;
+    }
 
     public DemoContestSeeder(
             CategoryRepository categoryRepository,
@@ -187,7 +199,69 @@ public class DemoContestSeeder implements CommandLineRunner {
             }
         }
 
+        seedDemoMasterData();
         seedDemoLeaderboardResults(demoResultContest, ownerId);
+    }
+
+    private void seedDemoMasterData() {
+        if (masterDataRepository == null) {
+            return;
+        }
+        MasterDataItem kodak = ensureMasterItem(MasterDataType.FILM_BRAND, "Kodak", "", null);
+        MasterDataItem fuji = ensureMasterItem(MasterDataType.FILM_BRAND, "Fujifilm", "", null);
+        MasterDataItem ilford = ensureMasterItem(MasterDataType.FILM_BRAND, "Ilford", "", null);
+        MasterDataItem cinestill = ensureMasterItem(MasterDataType.FILM_BRAND, "Cinestill", "", null);
+        MasterDataItem lomo = ensureMasterItem(MasterDataType.FILM_BRAND, "Lomography", "", null);
+
+        for (String s : List.of("Kodak Gold 200", "Kodak Portra 400", "Kodak Portra 160", "Kodak Portra 800",
+                "Kodak Ultramax 400", "Kodak ColorPlus 200", "Kodak Tri-X 400", "Kodak Ektar 100", "Gold 200", "Portra 400")) {
+            ensureMasterItem(MasterDataType.FILM_STOCK, s, kodak.getId(), kodak);
+        }
+        for (String s : List.of("Fujicolor C200", "Fujifilm C200", "Fujifilm Superia 400", "Fujifilm Pro 400H",
+                "Fujifilm Velvia 50", "Fujifilm Acros 100")) {
+            ensureMasterItem(MasterDataType.FILM_STOCK, s, fuji.getId(), fuji);
+        }
+        for (String s : List.of("Ilford HP5 Plus", "Ilford FP4 Plus", "Ilford Delta 400", "HP5 Plus")) {
+            ensureMasterItem(MasterDataType.FILM_STOCK, s, ilford.getId(), ilford);
+        }
+        for (String s : List.of("CineStill 800T", "CineStill 50D", "CineStill 400D")) {
+            ensureMasterItem(MasterDataType.FILM_STOCK, s, cinestill.getId(), cinestill);
+        }
+        for (String s : List.of("Lomography Color Negative 400", "Lomography Color Negative 800")) {
+            ensureMasterItem(MasterDataType.FILM_STOCK, s, lomo.getId(), lomo);
+        }
+        for (String f : List.of("35mm", "120", "120mm", "120mm (Medium Format)", "Medium Format", "Large Format")) {
+            ensureMasterItem(MasterDataType.FILM_FORMAT, f, "", null);
+        }
+        for (String c : List.of("Minolta SRT 101", "Minolta X-700", "Nikon FM2", "Nikon F3", "Nikon FE2",
+                "Canon AE-1", "Canon AE-1 Program", "Canon F-1", "Pentax K1000", "Olympus OM-1",
+                "Leica M6", "Contax T2", "Yashica Mat 124G", "Hasselblad 500C/M")) {
+            ensureMasterItem(MasterDataType.CAMERA, c, "", null);
+        }
+        for (String l : List.of("Rokkor 50mm f/1.7", "50mm f/1.8", "50mm f/1.4", "35mm f/2", "28mm f/2.8",
+                "85mm f/1.8", "FD 50mm f/1.8", "Nikkor 50mm f/1.4", "Canon FD 50mm f/1.8", "Summicron 35mm f/2")) {
+            ensureMasterItem(MasterDataType.LENS, l, "", null);
+        }
+        for (String lab : List.of("Lab 35", "Saigon Film Lab", "Lomo Lab", "Croplab", "X-Lab", "Nadar Lab", "Noir Lab")) {
+            ensureMasterItem(MasterDataType.LAB, lab, "", null);
+        }
+    }
+
+    private MasterDataItem ensureMasterItem(
+            MasterDataType type, String name, String scope, MasterDataItem brand) {
+        String normalized = Normalizer.normalize(name, Normalizer.Form.NFKC)
+                .strip().replaceAll("\\s+", " ").toLowerCase(Locale.ROOT);
+        return masterDataRepository.findByTypeAndScopeAndNormalizedName(type, scope, normalized)
+                .orElseGet(() -> {
+                    MasterDataItem item = new MasterDataItem();
+                    item.setType(type);
+                    item.setName(name);
+                    item.setNormalizedName(normalized);
+                    item.setScope(scope);
+                    item.setBrand(brand);
+                    item.setActive(true);
+                    return masterDataRepository.save(item);
+                });
     }
 
     /**

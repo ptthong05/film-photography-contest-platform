@@ -85,6 +85,7 @@ function mapToContest(dto: BackendContestResponse): Contest {
     participantCount: dto.participantCount ?? 0,
     submissionCount: dto.submissionCount ?? 0,
     status: normalizeStatus(dto.status),
+    categoryName: dto.categoryName ?? undefined,
     tags: parsedTags.length > 0 ? parsedTags : dto.categoryName ? [dto.categoryName] : [],
     description: dto.description ?? undefined,
     rules: dto.rules ?? undefined,

@@ -40,6 +40,7 @@ import com.example.backend.entity.Contest;
 import com.example.backend.entity.Frame;
 import com.example.backend.entity.Submission;
 import com.example.backend.entity.User;
+import com.example.backend.enums.AiAnalysisStatus;
 import com.example.backend.enums.Role;
 import com.example.backend.enums.SubmissionStatus;
 import com.example.backend.exception.BadRequestException;
@@ -54,6 +55,9 @@ import com.example.backend.repository.VerificationEventRepository;
 import com.example.backend.security.AuthenticatedUser;
 import com.example.backend.service.AiModuleAnalysisService;
 import com.example.backend.service.PerceptualDuplicateService;
+import com.example.backend.service.SubmissionAiVerificationService;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 
 import jakarta.validation.Valid;
 
@@ -75,8 +79,10 @@ public class DemoSubmissionController {
     private final FrameRepository frames;
     private final PerceptualDuplicateService perceptualDuplicateService;
     private final AiModuleAnalysisService aiModuleAnalysisService;
+    private final SubmissionAiVerificationService aiVerificationService;
     private final AiAnalysisResultRepository analysisRepository;
     private final VerificationEventRepository verificationEvents;
+    private final ObjectMapper objectMapper;
 
     public DemoSubmissionController(
             SubmissionRepository submissions,
@@ -85,16 +91,20 @@ public class DemoSubmissionController {
             FrameRepository frames,
             PerceptualDuplicateService perceptualDuplicateService,
             AiModuleAnalysisService aiModuleAnalysisService,
+            SubmissionAiVerificationService aiVerificationService,
             AiAnalysisResultRepository analysisRepository,
-            VerificationEventRepository verificationEvents) {
+            VerificationEventRepository verificationEvents,
+            ObjectMapper objectMapper) {
         this.submissions = submissions;
         this.contests = contests;
         this.users = users;
         this.frames = frames;
         this.perceptualDuplicateService = perceptualDuplicateService;
         this.aiModuleAnalysisService = aiModuleAnalysisService;
+        this.aiVerificationService = aiVerificationService;
         this.analysisRepository = analysisRepository;
         this.verificationEvents = verificationEvents;
+        this.objectMapper = objectMapper;
     }
 
     @GetMapping("/mine")
@@ -160,15 +170,31 @@ public class DemoSubmissionController {
         }
 
         byte[] mainBytes = readFileBytes(file);
-        var dupCheck = perceptualDuplicateService.precheckAcrossContests(mainBytes, submissions);
-        if (dupCheck.duplicateDetected()) {
-            throw new ConflictException(
-                    "Ảnh bị phát hiện trùng lặp với tác phẩm đã nộp trên hệ thống, không thể nộp bài.");
-        }
+        var meta = request.metadata();
+        var outcome = aiVerificationService.evaluate(
+                "pending-create",
+                actor.id(),
+                request.frameId(),
+                meta != null ? meta.getFilmBrand() : null,
+                meta != null ? meta.getFilmStock() : null,
+                meta != null ? meta.getIso() : null,
+                meta != null ? meta.getCamera() : null,
+                meta != null ? meta.getFilmFormat() : null,
+                meta != null ? meta.getFrameNumber() : null,
+                mainBytes,
+                file.getOriginalFilename());
+
         Submission submission = new Submission();
         submission.setContestId(cleanContestId);
         submission.setParticipantId(actor.id());
-        submission.setStatus(SubmissionStatus.PENDING);
+        if (outcome.flagged()) {
+            throw new BadRequestException(
+                    "Tác phẩm chưa đạt kiểm tra quy tắc AI: " + String.join("; ", outcome.flagReasons()));
+        }
+        // AI quét đạt toàn bộ tiêu chuẩn -> tự động duyệt, không còn chờ duyệt thủ công
+        submission.setStatus(SubmissionStatus.VERIFIED);
+        submission.setReviewedBy("AI_AUTO");
+        submission.setReviewedAt(Instant.now());
         submission.setTitle(request.title().trim());
         submission.setDescription(request.description());
         submission.setCategory(request.category().trim());
@@ -187,7 +213,7 @@ public class DemoSubmissionController {
         }
 
         Submission saved = submissions.saveAndFlush(submission);
-        enqueueAiSafely(saved, mainBytes);
+        persistAiVerificationResult(saved, mainBytes, outcome);
         return ResponseEntity.status(HttpStatus.CREATED).body(enrich(saved));
     }
 
@@ -229,7 +255,20 @@ public class DemoSubmissionController {
 
         Submission saved = submissions.saveAndFlush(submission);
         if (newMainBytes != null) {
-            enqueueAiSafely(saved, newMainBytes);
+            var meta = request.metadata();
+            var outcome = aiVerificationService.evaluate(
+                    saved.getId(),
+                    actor.id(),
+                    request.frameId(),
+                    meta != null ? meta.getFilmBrand() : null,
+                    meta != null ? meta.getFilmStock() : null,
+                    meta != null ? meta.getIso() : null,
+                    meta != null ? meta.getCamera() : null,
+                    meta != null ? meta.getFilmFormat() : null,
+                    meta != null ? meta.getFrameNumber() : null,
+                    newMainBytes,
+                    file != null ? file.getOriginalFilename() : null);
+            persistAiVerificationResult(saved, newMainBytes, outcome);
         }
         return enrich(saved);
     }
@@ -244,8 +283,10 @@ public class DemoSubmissionController {
         if (!actor.id().equals(submission.getParticipantId())) {
             throw new ResourceNotFoundException("Không tìm thấy bài dự thi");
         }
-        if (submission.getStatus() != SubmissionStatus.PENDING) {
-            throw new ConflictException("Chỉ có thể xóa bài dự thi đang chờ duyệt");
+        boolean deletable = submission.getStatus() == SubmissionStatus.PENDING
+                || "AI_AUTO".equals(submission.getReviewedBy());
+        if (!deletable) {
+            throw new ConflictException("Chỉ có thể xóa bài dự thi đang chờ duyệt hoặc chưa được Ban tổ chức xử lý");
         }
 
         analysisRepository.deleteBySubmissionId(id);
@@ -416,13 +457,51 @@ public class DemoSubmissionController {
         }
     }
 
-    private void enqueueAiSafely(Submission saved, byte[] imageBytes) {
+    private void persistAiVerificationResult(
+            Submission saved,
+            byte[] imageBytes,
+            SubmissionAiVerificationService.VerificationOutcome outcome) {
         try {
             AiAnalysisResult analysis =
                     perceptualDuplicateService.analyze(saved.getId(), saved.getContestId(), imageBytes);
-            aiModuleAnalysisService.enqueue(analysis, saved);
+            if (outcome != null) {
+                analysis.setDuplicateFlag(outcome.duplicateDetected());
+                if (outcome.similarityScore() != null) {
+                    analysis.setSimilarityScore(outcome.similarityScore());
+                }
+                if (outcome.matchedSubmissionId() != null) {
+                    analysis.setMatchedSubmissionId(outcome.matchedSubmissionId());
+                }
+                analysis.setAiGeneratedFlag(outcome.aiGeneratedFlagged());
+                if (outcome.aiDetectionScore() != null) {
+                    analysis.setAiDetectionScore(outcome.aiDetectionScore());
+                }
+                if (outcome.aiModelName() != null) {
+                    analysis.setAiModelName(outcome.aiModelName());
+                    analysis.setAiModelVersion(outcome.aiModelVersion());
+                }
+                if (outcome.tagModelName() != null) {
+                    analysis.setTagModelName(outcome.tagModelName());
+                    analysis.setTagModelVersion(outcome.tagModelVersion());
+                }
+                analysis.setSuggestedTagsJson(toJsonQuietly(outcome.suggestedTags()));
+                analysis.setFlagReasonsJson(toJsonQuietly(outcome.flagReasons()));
+                analysis.setStatus(AiAnalysisStatus.COMPLETED);
+                analysis.setCheckedAt(Instant.now());
+                analysisRepository.save(analysis);
+            } else {
+                aiModuleAnalysisService.enqueue(analysis, saved);
+            }
         } catch (RuntimeException ignored) {
-            // Phân tích AI chạy nền là tùy chọn trong chế độ demo; không chặn lưu bài dự thi
+            // Phân tích AI không làm gián đoạn quá trình lưu bài dự thi
+        }
+    }
+
+    private String toJsonQuietly(List<String> values) {
+        try {
+            return objectMapper.writeValueAsString(values == null ? List.of() : values);
+        } catch (JsonProcessingException ex) {
+            return "[]";
         }
     }
 

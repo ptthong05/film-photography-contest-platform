@@ -65,14 +65,23 @@ function normalizeDashboardStatus(status?: string): DashboardEntryPreview['statu
   return 'Đang chờ duyệt';
 }
 
+import type { RegistrationStatus } from '../../../services/registrationService';
+
 export interface DashboardTabProps {
   registeredCount?: number;
   registeredIds?: string[];
+  registrationStatuses?: Record<string, RegistrationStatus>;
   onNavigate?: (tab: string, filter?: string) => void;
   onToggleRegister?: (contestId: string) => void;
 }
 
-export function DashboardTab({ registeredCount = 0, registeredIds = [], onNavigate, onToggleRegister }: DashboardTabProps) {
+export function DashboardTab({
+  registeredCount = 0,
+  registeredIds = [],
+  registrationStatuses = {},
+  onNavigate,
+  onToggleRegister,
+}: DashboardTabProps) {
   const [userName, setUserName] = useState(() => authService.getCurrentUser()?.fullName || 'Thí sinh');
   const [totalEntriesCount, setTotalEntriesCount] = useState(0);
   const [pendingEntriesCount, setPendingEntriesCount] = useState(0);
@@ -89,6 +98,14 @@ export function DashboardTab({ registeredCount = 0, registeredIds = [], onNaviga
 
   const handleRegisterClick = (contestId: string, contestTitle: string, isReg: boolean, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
+    if (registrationStatuses[contestId] === 'REJECTED') {
+      showToast('⛔ Đơn đăng ký cuộc thi này đã bị từ chối, không thể đăng ký lại.');
+      return;
+    }
+    if (onToggleRegister && registrationStatuses[contestId] === 'APPROVED') {
+      showToast('ℹ️ Đơn đăng ký đã được Ban tổ chức duyệt, không thể hủy.');
+      return;
+    }
     const target = contests.find((c) => c.id === contestId);
     if (!isReg && (target?.status === 'Sắp diễn ra' || target?.rawStatus === 'UPCOMING')) {
       showToast(`⚠️ Cuộc thi "${contestTitle}" sắp diễn ra, chưa mở đăng ký!`);
@@ -226,6 +243,7 @@ export function DashboardTab({ registeredCount = 0, registeredIds = [], onNaviga
       <ParticipantContestDetailPage
         contest={selectedContest}
         isRegistered={isReg}
+        registrationStatus={registrationStatuses[selectedContest.id]}
         onToggleRegister={() =>
           handleRegisterClick(selectedContest.id, selectedContest.title, isReg)
         }

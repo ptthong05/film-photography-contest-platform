@@ -22,6 +22,7 @@ export interface AiAnalysisResult {
   aiGeneratedFlag: boolean | null;
   aiDetectionScore: number | null;
   suggestedTagsJson: string | null;
+  flagReasons?: string[];
   status: AiAnalysisStatus;
   errorMessage: string | null;
   checkedAt: string | null;

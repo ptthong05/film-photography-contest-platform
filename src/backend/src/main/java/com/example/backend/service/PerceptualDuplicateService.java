@@ -89,6 +89,15 @@ public class PerceptualDuplicateService {
      */
     @Transactional(readOnly = true)
     public PrecheckMatch precheckAcrossContests(byte[] imageBytes, SubmissionRepository submissionRepository) {
+        return precheckAcrossContests(imageBytes, submissionRepository, DUPLICATE_REVIEW_THRESHOLD);
+    }
+
+    @Transactional(readOnly = true)
+    public PrecheckMatch precheckAcrossContests(
+            byte[] imageBytes,
+            SubmissionRepository submissionRepository,
+            double threshold) {
+        double safeThreshold = Math.max(0.50, Math.min(1.0, threshold));
         try {
             long hash = perceptualHash(imageBytes);
             List<AiAnalysisResult> candidates = analysisRepository.findByPerceptualHashIsNotNull();
@@ -107,7 +116,7 @@ public class PerceptualDuplicateService {
                             similarity(hash, Long.parseUnsignedLong(previous.getPerceptualHash(), 16))))
                     .max(Comparator.comparingDouble(Similarity::score))
                     .map(best -> {
-                        boolean dup = best.score() >= DUPLICATE_REVIEW_THRESHOLD;
+                        boolean dup = best.score() >= safeThreshold;
                         Submission matched = existingById.get(best.result().getSubmissionId());
                         return new PrecheckMatch(
                                 dup,

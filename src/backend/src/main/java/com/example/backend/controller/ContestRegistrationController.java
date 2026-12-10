@@ -4,6 +4,7 @@ import java.util.List;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -55,5 +56,20 @@ public class ContestRegistrationController {
             @RequestParam RegistrationStatus status,
             @RequestParam(required = false) String note, @AuthenticationPrincipal AuthenticatedUser actor) {
         return ResponseEntity.ok(registrationService.reviewRegistration(id, status, note, actor));
+    }
+
+    @PatchMapping("/approve-all")
+    public ResponseEntity<List<RegistrationResponse>> approveAllPending(
+            @RequestParam(required = false) Long contestId,
+            @AuthenticationPrincipal AuthenticatedUser actor) {
+        return ResponseEntity.ok(registrationService.approveAllPending(contestId, actor));
+    }
+
+    @DeleteMapping("/contest/{contestId}")
+    public ResponseEntity<Void> cancelRegistration(
+            @PathVariable Long contestId,
+            @AuthenticationPrincipal AuthenticatedUser actor) {
+        registrationService.cancelPendingRegistration(contestId, actor);
+        return ResponseEntity.noContent().build();
     }
 }

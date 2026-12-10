@@ -16,5 +16,6 @@ public interface ContestRegistrationRepository extends JpaRepository<ContestRegi
     List<ContestRegistration> findByContestId(Long contestId);
     long countByContestId(Long contestId);
     List<ContestRegistration> findByContestIdAndStatus(Long contestId, RegistrationStatus status);
+    List<ContestRegistration> findByStatus(RegistrationStatus status);
     List<ContestRegistration> findByUserId(String userId);
 }

@@ -73,6 +73,18 @@ public class AdminOperationsController {
         return ResponseEntity.ok(adminAiStatusService.checkStatus());
     }
 
+    @PostMapping("/ai-status/disconnect")
+    public ResponseEntity<AdminAiStatusResponse> disconnectAi(
+            @AuthenticationPrincipal AuthenticatedUser admin) {
+        return ResponseEntity.ok(adminAiStatusService.disconnect(admin == null ? null : admin.id()));
+    }
+
+    @PostMapping("/ai-status/connect")
+    public ResponseEntity<AdminAiStatusResponse> connectAi(
+            @AuthenticationPrincipal AuthenticatedUser admin) {
+        return ResponseEntity.ok(adminAiStatusService.connect(admin == null ? null : admin.id()));
+    }
+
     @GetMapping("/ai-analytics")
     public ResponseEntity<List<AdminAiContestAnalyticsResponse>> getAiAnalytics(
             @RequestParam(required = false) String contestId) {

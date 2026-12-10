@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import {
-  FileText, ArrowLeft, Cpu, Disc, Sparkles, AlertCircle, Camera, Edit3, Trash2, AlertTriangle, Eye
+  FileText, ArrowLeft, Cpu, Disc, Sparkles, AlertCircle, Camera, Edit3, AlertTriangle, Eye
 } from 'lucide-react';
 import {
   submissionService,
@@ -129,7 +129,6 @@ const INITIAL_ENTRIES: EntryDetail[] = [
 
 export function MyEntriesList() {
   const [entries, setEntries] = useState<EntryDetail[]>([]);
-  const [isApiSynced, setIsApiSynced] = useState<boolean>(false);
 
   const [selectedEntry, setSelectedEntry] = useState<EntryDetail | null>(null);
   const [verificationHistory, setVerificationHistory] = useState<VerificationEventItem[]>([]);
@@ -137,9 +136,8 @@ export function MyEntriesList() {
   const [editFile, setEditFile] = useState<File | null>(null);
   const [editError, setEditError] = useState<string | null>(null);
   const [isSavingEdit, setIsSavingEdit] = useState<boolean>(false);
-  const [deleteId, setDeleteId] = useState<string | null>(null);
 
-  const [filterTab, setFilterTab] = useState<'Tất cả' | 'Đang chờ duyệt' | 'Đã duyệt / Đã chấm' | 'Từ chối'>('Tất cả');
+  const [filterTab, setFilterTab] = useState<'Tất cả' | 'Đã duyệt' | 'Đã chấm'>('Tất cả');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const syncCountToDashboard = (currentEntries: EntryDetail[]) => {
@@ -155,12 +153,11 @@ export function MyEntriesList() {
         try {
           const apiList = await submissionService.getMySubmissionsRaw();
           const mapped = apiList.map(mapApiSubmissionToEntry);
-          setIsApiSynced(true);
           setEntries(mapped);
           syncCountToDashboard(mapped);
           return;
         } catch {
-          setIsApiSynced(false);
+          // fallback sang localStorage nếu backend chưa bật
         }
       }
 
@@ -278,48 +275,14 @@ export function MyEntriesList() {
     showToast('Đã lưu và cập nhật toàn bộ thông tin bài dự thi thành công!');
   };
 
-  const handleDeleteEntry = async (id: string) => {
-    const itemToDelete = entries.find(item => item.id === id);
-    if (!itemToDelete) return;
-
-    if (itemToDelete.isFromApi && authService.getToken()) {
-      try {
-        await submissionService.deleteMySubmission(id);
-        const remaining = entries.filter(item => item.id !== id);
-        setEntries(remaining);
-        syncCountToDashboard(remaining);
-        window.dispatchEvent(new Event('entrySubmitted'));
-        window.dispatchEvent(new Event('filmcontest:submissions-updated'));
-        setDeleteId(null);
-        showToast('Đã xóa bài dự thi thành công! Bạn có thể nộp lại bài mới cho cuộc thi này.');
-      } catch (err) {
-        setDeleteId(null);
-        showToast(err instanceof Error ? err.message : 'Không thể xóa bài dự thi này.');
-      }
-      return;
-    }
-
-    const updatedEntries = entries.filter(item => item.id !== id);
-    setEntries(updatedEntries);
-    localStorage.setItem(participantStorageKey('participant_entries'), JSON.stringify(updatedEntries));
-    syncCountToDashboard(updatedEntries);
-    window.dispatchEvent(new Event('entrySubmitted'));
-    window.dispatchEvent(new Event('filmcontest:submissions-updated'));
-
-    setDeleteId(null);
-    showToast('Đã xóa bài dự thi thành công! Bạn có thể nộp lại bài mới cho cuộc thi này.');
-  };
-
   const countAll = entries.length;
-  const countPending = entries.filter(e => e.status === 'Đang chờ duyệt').length;
-  const countApproved = entries.filter(e => e.status === 'Đã duyệt' || e.status === 'Đã chấm').length;
-  const countRejected = entries.filter(e => e.status === 'Từ chối').length;
+  const countApproved = entries.filter(e => e.status === 'Đã duyệt').length;
+  const countScored = entries.filter(e => e.status === 'Đã chấm').length;
 
   const filteredEntries = entries.filter(item => {
     if (filterTab === 'Tất cả') return true;
-    if (filterTab === 'Đang chờ duyệt') return item.status === 'Đang chờ duyệt';
-    if (filterTab === 'Đã duyệt / Đã chấm') return item.status === 'Đã duyệt' || item.status === 'Đã chấm';
-    if (filterTab === 'Từ chối') return item.status === 'Từ chối';
+    if (filterTab === 'Đã duyệt') return item.status === 'Đã duyệt';
+    if (filterTab === 'Đã chấm') return item.status === 'Đã chấm';
     return true;
   });
 
@@ -692,44 +655,10 @@ export function MyEntriesList() {
         </div>
       )}
 
-      {/* Hộp xác nhận xóa bài dự thi */}
-      {deleteId && (
-        <div className="bg-rose-50 border border-rose-200 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 animate-fade-in shadow-sm">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-rose-100 text-rose-600 flex items-center justify-center shrink-0">
-              <Trash2 className="w-5 h-5" />
-            </div>
-            <div>
-              <h4 className="text-sm font-bold text-rose-900">Bạn có chắc chắn muốn xóa bài dự thi này không?</h4>
-              <p className="text-xs text-rose-700">
-                Bài dự thi sẽ bị xóa khỏi hệ thống và sau khi xóa bạn mới có thể nộp bài lại cho cuộc thi này.
-              </p>
-            </div>
-          </div>
-          <div className="flex items-center gap-2 self-end sm:self-auto shrink-0">
-            <button
-              onClick={() => setDeleteId(null)}
-              className="px-4 py-2 bg-white hover:bg-slate-50 text-slate-700 font-semibold text-xs rounded-xl border border-slate-200 transition cursor-pointer"
-            >
-              Không
-            </button>
-            <button
-              onClick={() => void handleDeleteEntry(deleteId)}
-              className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs rounded-xl shadow-xs transition cursor-pointer"
-            >
-              Có, xóa bài
-            </button>
-          </div>
-        </div>
-      )}
-
       <div className="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200 shadow-sm space-y-1.5">
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-[11px] font-semibold text-blue-600 uppercase tracking-wider bg-blue-50 px-2.5 py-0.5 rounded-full border border-blue-200 inline-block">
             ● PARTICIPANT PORTAL
-          </span>
-          <span className={`text-[11px] font-medium px-2.5 py-0.5 rounded-full ${isApiSynced ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-slate-100 text-slate-600 border border-slate-200'}`}>
-            {isApiSynced ? '● Đã đồng bộ API & CSDL MySQL' : '○ Lưu cục bộ (chưa bật profile tv3)'}
           </span>
         </div>
         <h1 className="text-xl md:text-2xl font-bold text-[#0B356B] tracking-tight">Bài Dự Thi Của Tôi</h1>
@@ -746,28 +675,20 @@ export function MyEntriesList() {
           Tất cả ({countAll})
         </button>
         <button
-          onClick={() => setFilterTab('Đang chờ duyệt')}
+          onClick={() => setFilterTab('Đã duyệt')}
           className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition whitespace-nowrap cursor-pointer ${
-            filterTab === 'Đang chờ duyệt' ? 'bg-blue-600 text-white shadow-sm' : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+            filterTab === 'Đã duyệt' ? 'bg-blue-600 text-white shadow-sm' : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
           }`}
         >
-          Đang chờ duyệt ({countPending})
+          Đã duyệt ({countApproved})
         </button>
         <button
-          onClick={() => setFilterTab('Đã duyệt / Đã chấm')}
+          onClick={() => setFilterTab('Đã chấm')}
           className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition whitespace-nowrap cursor-pointer ${
-            filterTab === 'Đã duyệt / Đã chấm' ? 'bg-blue-600 text-white shadow-sm' : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+            filterTab === 'Đã chấm' ? 'bg-blue-600 text-white shadow-sm' : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
           }`}
         >
-          Đã duyệt / Đã chấm ({countApproved})
-        </button>
-        <button
-          onClick={() => setFilterTab('Từ chối')}
-          className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition whitespace-nowrap cursor-pointer ${
-            filterTab === 'Từ chối' ? 'bg-blue-600 text-white shadow-sm' : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
-          }`}
-        >
-          Từ chối ({countRejected})
+          Đã chấm ({countScored})
         </button>
       </div>
 
@@ -837,14 +758,6 @@ export function MyEntriesList() {
                       <Edit3 className="w-3.5 h-3.5" /> Sửa
                     </button>
                   )}
-
-                  <button
-                    onClick={() => setDeleteId(entry.id)}
-                    className="p-1.5 bg-rose-50 hover:bg-rose-100 text-rose-600 rounded-lg transition cursor-pointer active:scale-95 shadow-xs"
-                    title="Xóa bài dự thi"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
                 </div>
               </div>
             </div>

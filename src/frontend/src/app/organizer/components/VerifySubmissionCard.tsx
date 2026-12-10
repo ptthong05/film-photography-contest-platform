@@ -79,23 +79,47 @@ export function AiAnalysisSummaryCell({ submissionId }: { submissionId: string }
       </span>
     );
   }
+  const reasons = Array.isArray(data.flagReasons) ? data.flagReasons.filter(Boolean) : [];
+  const hasAnyFlag = reasons.length > 0 || data.possibleDuplicate || data.aiGeneratedFlag === true;
+
   return (
-    <span className="space-y-1">
-      {data.possibleDuplicate ? (
-        <span className="block text-[11px] font-semibold text-rose-700">
-          Nghi trùng lặp{data.similarityScore != null ? `: ${formatScore(data.similarityScore)}` : ""}
-        </span>
+    <div className="space-y-1.5 max-w-64">
+      {hasAnyFlag ? (
+        <div className="space-y-1">
+          <span className="inline-flex items-center gap-1 rounded-md bg-rose-50 px-2 py-0.5 text-[11px] font-semibold text-rose-700 ring-1 ring-inset ring-rose-200">
+            <AlertTriangle size={12} aria-hidden="true" />
+            Vi phạm AI{reasons.length > 0 ? ` (${reasons.length})` : ""}
+          </span>
+          {reasons.length > 0 ? (
+            <ul className="space-y-0.5 text-[11px] leading-4 text-rose-700">
+              {reasons.slice(0, 3).map((reason, idx) => (
+                <li key={idx} className="truncate" title={reason}>• {reason}</li>
+              ))}
+            </ul>
+          ) : data.possibleDuplicate ? (
+            <span className="block text-[11px] font-semibold text-rose-700">
+              Nghi trùng lặp{data.similarityScore != null ? `: ${formatScore(data.similarityScore)}` : ""}
+            </span>
+          ) : null}
+        </div>
       ) : (
-        <span className="block text-[11px] font-medium text-slate-600">
-          {data.similarityScore != null ? `Độ tương đồng cao nhất: ${formatScore(data.similarityScore)}` : "Chưa phát hiện trùng lặp"}
-        </span>
+        <div className="space-y-0.5">
+          <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-200">
+            <CheckCircle2 size={12} aria-hidden="true" /> OK · AI đạt chuẩn
+          </span>
+          {data.similarityScore != null && (
+            <span className="block text-[11px] text-slate-500">
+              Tương đồng cao nhất: {formatScore(data.similarityScore)}
+            </span>
+          )}
+        </div>
       )}
       {data.aiDetectionScore != null && (
         <span className="block text-[11px] text-slate-500">
           Nghi ngờ ảnh AI: <strong className="text-slate-700">{formatScore(data.aiDetectionScore)}</strong>
         </span>
       )}
-    </span>
+    </div>
   );
 }
 
@@ -210,6 +234,19 @@ export function VerifySubmissionCard({ submissionId, submissionTitle, submission
             {analysis.checkedAt ? <>Phân tích lúc: <span className="font-medium text-slate-700">{formatCheckedAt(analysis.checkedAt)}</span></> : "Chưa có thời điểm phân tích"}
           </p>
 
+          {analysis.flagReasons && analysis.flagReasons.length > 0 && (
+            <div className="rounded-xl border border-amber-200 bg-amber-50/80 px-4 py-3 text-sm text-amber-900">
+              <p className="flex items-center gap-1.5 font-semibold text-amber-800">
+                <AlertTriangle size={15} aria-hidden="true" /> Cảnh báo vi phạm quy tắc AI ({analysis.flagReasons.length})
+              </p>
+              <ul className="mt-1.5 list-disc space-y-1 pl-5 text-xs text-amber-900">
+                {analysis.flagReasons.map((reason, idx) => (
+                  <li key={idx}>{reason}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+
           {isPending && (
             <div className="flex items-start gap-2 rounded-xl bg-blue-50 px-4 py-3 text-sm text-blue-800">
               <Loader2 size={16} className="mt-0.5 shrink-0 animate-spin" aria-hidden="true" />
@@ -222,9 +259,7 @@ export function VerifySubmissionCard({ submissionId, submissionTitle, submission
               <p className="flex items-center gap-1.5 font-semibold"><AlertTriangle size={15} aria-hidden="true" /> Phân tích AI thất bại</p>
               <p className="mt-1">{analysis.errorMessage ?? "AI module không phản hồi hoặc ảnh không tải được."}</p>
               <p className="mt-2 text-slate-700">
-                <span className="font-semibold">Hướng dẫn xác minh thủ công:</span> Organizer đối chiếu trực tiếp âm bản / contact sheet
-                và thông số phim của bài dự thi, kiểm tra ảnh bằng mắt thường; kết quả AI chỉ là tín hiệu hỗ trợ,
-                quyết định duyệt bài vẫn do Organizer thực hiện. Khi AI module đã sẵn sàng, bấm “Phân tích lại” để chạy lại.
+                <span className="font-semibold">Hướng dẫn kiểm tra:</span> Khi AI module đã sẵn sàng, bấm “Phân tích lại” để chạy lại kiểm tra ảnh tự động.
               </p>
             </div>
           )}
@@ -300,7 +335,20 @@ export function VerifySubmissionCard({ submissionId, submissionTitle, submission
 
           {canManage && (
             <div className="flex flex-wrap gap-2">
-              {isPending && (
+              {analysis.flagReasons && analysis.flagReasons.length > 0 && (
+            <div className="rounded-xl border border-amber-200 bg-amber-50/80 px-4 py-3 text-sm text-amber-900">
+              <p className="flex items-center gap-1.5 font-semibold text-amber-800">
+                <AlertTriangle size={15} aria-hidden="true" /> Cảnh báo vi phạm quy tắc AI ({analysis.flagReasons.length})
+              </p>
+              <ul className="mt-1.5 list-disc space-y-1 pl-5 text-xs text-amber-900">
+                {analysis.flagReasons.map((reason, idx) => (
+                  <li key={idx}>{reason}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {isPending && (
                 <button type="button" onClick={() => void load()} className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-white px-3 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-50 cursor-pointer">
                   <RefreshCw size={14} aria-hidden="true" /> Cập nhật trạng thái
                 </button>

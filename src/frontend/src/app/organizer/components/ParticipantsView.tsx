@@ -13,7 +13,7 @@ import type { Contest } from "../../../types/contest";
 import type { OrganizerViewProps } from "../../../types/organizer";
 import type { Participant } from "../../../types/organizerUser";
 import type { Submission, SubmissionStatus } from "../../../types/submission";
-import { formatDate } from "../../../utils/formatDate";
+import { formatDate, formatDateTime } from "../../../utils/formatDate";
 import { ContestCover } from "./ContestCover";
 import { OrganizerPageHeader } from "./OrganizerPageHeader";
 import { PageHeader } from "./PageHeader";
@@ -98,6 +98,7 @@ export function ParticipantsView({ onNavigate }: OrganizerViewProps) {
   const [regStatusFilter, setRegStatusFilter] = useState<RegStatusFilter>("ALL");
   const [regContestFilter, setRegContestFilter] = useState<string>("ALL");
   const [reviewingId, setReviewingId] = useState<number | null>(null);
+  const [approvingAll, setApprovingAll] = useState(false);
   const [rejectTarget, setRejectTarget] = useState<RegistrationItem | null>(null);
   const [rejectNote, setRejectNote] = useState("");
 
@@ -145,6 +146,7 @@ export function ParticipantsView({ onNavigate }: OrganizerViewProps) {
     const numericContests = contestList.filter((contest) => /^\d+$/.test(String(contest.id)));
     if (numericContests.length === 0) {
       setRegistrations([]);
+      setRegistrationsError(null);
       setRegistrationsLoading(false);
       return;
     }
@@ -190,14 +192,19 @@ export function ParticipantsView({ onNavigate }: OrganizerViewProps) {
     const handleSync = () => {
       setStatusOverrides(readStatusOverrides());
       void loadUsersAndSubmissions();
+      if (contestsQuery.data) void loadRegistrations(contestsQuery.data);
     };
     window.addEventListener("usersChanged", handleSync);
     window.addEventListener("filmcontest:registrations-updated", handleSync);
+    window.addEventListener("contestRegistrationChanged", handleSync);
+    window.addEventListener("focus", handleSync);
     return () => {
       window.removeEventListener("usersChanged", handleSync);
       window.removeEventListener("filmcontest:registrations-updated", handleSync);
+      window.removeEventListener("contestRegistrationChanged", handleSync);
+      window.removeEventListener("focus", handleSync);
     };
-  }, [loadUsersAndSubmissions]);
+  }, [loadUsersAndSubmissions, loadRegistrations, contestsQuery.data]);
 
   const userById = useMemo(() => {
     const map = new Map<string, AdminManagedUser>();
@@ -206,6 +213,11 @@ export function ParticipantsView({ onNavigate }: OrganizerViewProps) {
     }
     return map;
   }, [apiUsers]);
+
+  const allNumericContests = useMemo(
+    () => (contestsQuery.data ?? []).filter((contest) => /^\d+$/.test(String(contest.id))),
+    [contestsQuery.data],
+  );
 
   const contestTitleById = useMemo(() => {
     const map = new Map<number, string>();
@@ -308,6 +320,7 @@ export function ParticipantsView({ onNavigate }: OrganizerViewProps) {
         message: decision === "APPROVED" ? "Đã duyệt đơn đăng ký tham gia cuộc thi." : "Đã từ chối đơn đăng ký.",
       });
       window.dispatchEvent(new Event("filmcontest:registrations-updated"));
+      window.dispatchEvent(new Event("contestRegistrationChanged"));
     } catch (error) {
       setToast({
         type: "error",
@@ -315,6 +328,37 @@ export function ParticipantsView({ onNavigate }: OrganizerViewProps) {
       });
     } finally {
       setReviewingId(null);
+    }
+  };
+
+  const pendingInScopeCount = useMemo(
+    () => registrations.filter(
+      (reg) => reg.status === "PENDING" && (regContestFilter === "ALL" || String(reg.contestId) === regContestFilter),
+    ).length,
+    [registrations, regContestFilter],
+  );
+
+  const handleApproveAllRegistrations = async () => {
+    if (pendingInScopeCount === 0) return;
+    setApprovingAll(true);
+    try {
+      const targetContestId = regContestFilter !== "ALL" ? regContestFilter : undefined;
+      const updatedItems = await registrationService.approveAllRegistrations(targetContestId);
+      const updatedMap = new Map(updatedItems.map((item) => [item.id, item]));
+      setRegistrations((prev) => prev.map((item) => updatedMap.get(item.id) ?? item));
+      setToast({
+        type: "success",
+        message: `Đã duyệt tất cả ${updatedItems.length} đơn đăng ký đang chờ.`,
+      });
+      window.dispatchEvent(new Event("filmcontest:registrations-updated"));
+      window.dispatchEvent(new Event("contestRegistrationChanged"));
+    } catch (error) {
+      setToast({
+        type: "error",
+        message: error instanceof Error ? error.message : "Không thể duyệt hàng loạt đơn đăng ký.",
+      });
+    } finally {
+      setApprovingAll(false);
     }
   };
 
@@ -442,6 +486,15 @@ export function ParticipantsView({ onNavigate }: OrganizerViewProps) {
                 </button>
               ))}
             </div>
+            <button
+              type="button"
+              disabled={approvingAll || pendingInScopeCount === 0}
+              onClick={() => void handleApproveAllRegistrations()}
+              className="mb-2 inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-45"
+            >
+              <CheckCircle2 size={14} aria-hidden="true" />
+              {approvingAll ? "Đang duyệt tất cả..." : `Duyệt tất cả (${pendingInScopeCount})`}
+            </button>
           </div>
 
           <div className="grid gap-3 p-4 md:grid-cols-2">
@@ -451,7 +504,7 @@ export function ParticipantsView({ onNavigate }: OrganizerViewProps) {
               <input
                 value={regKeyword}
                 onChange={(event) => setRegKeyword(event.target.value)}
-                placeholder="Tìm theo tên thí sinh, email, cuộc thi hoặc ghi chú..."
+                placeholder="Tìm theo tên thí sinh, email hoặc cuộc thi..."
                 className="w-full rounded-xl border border-slate-200 py-2.5 pl-10 pr-3 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
               />
             </label>
@@ -464,13 +517,11 @@ export function ParticipantsView({ onNavigate }: OrganizerViewProps) {
                 className="min-w-0 flex-1 bg-transparent py-2.5 outline-none"
               >
                 <option value="ALL">Tất cả cuộc thi</option>
-                {(contestsQuery.data ?? [])
-                  .filter((contest) => /^\d+$/.test(String(contest.id)))
-                  .map((contest) => (
-                    <option key={contest.id} value={String(contest.id)}>
-                      {contest.name}
-                    </option>
-                  ))}
+                {allNumericContests.map((contest) => (
+                  <option key={contest.id} value={String(contest.id)}>
+                    {contest.name}
+                  </option>
+                ))}
               </select>
             </label>
           </div>
@@ -518,8 +569,7 @@ export function ParticipantsView({ onNavigate }: OrganizerViewProps) {
                   <tr>
                     <th scope="col" className="px-4 py-3">Thí sinh</th>
                     <th scope="col" className="px-4 py-3">Cuộc thi</th>
-                    <th scope="col" className="px-4 py-3">Ghi chú</th>
-                    <th scope="col" className="px-4 py-3">Ngày đăng ký</th>
+                    <th scope="col" className="px-4 py-3">Ngày giờ đăng ký</th>
                     <th scope="col" className="px-4 py-3">Trạng thái</th>
                     <th scope="col" className="px-4 py-3 text-right">Xét duyệt</th>
                   </tr>
@@ -542,8 +592,7 @@ export function ParticipantsView({ onNavigate }: OrganizerViewProps) {
                           </div>
                         </td>
                         <td className="px-4 py-3.5 font-medium text-slate-800">{contestTitle}</td>
-                        <td className="max-w-xs truncate px-4 py-3.5 text-slate-600" title={reg.note || undefined}>{reg.note || "—"}</td>
-                        <td className="px-4 py-3.5 text-slate-600">{reg.registeredAt ? formatDate(reg.registeredAt) : "—"}</td>
+                        <td className="px-4 py-3.5 whitespace-nowrap text-slate-600">{reg.registeredAt ? formatDateTime(reg.registeredAt) : "—"}</td>
                         <td className="px-4 py-3.5">
                           <span className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold ${badge.className}`}>
                             {badge.label}
@@ -580,7 +629,7 @@ export function ParticipantsView({ onNavigate }: OrganizerViewProps) {
                   })}
                   {filteredRegistrations.length === 0 && (
                     <tr>
-                      <td colSpan={6} className="px-4 py-14 text-center">
+                      <td colSpan={5} className="px-4 py-14 text-center">
                         <div className="mx-auto flex max-w-sm flex-col items-center">
                           <ClipboardCheck size={30} className="text-slate-300" aria-hidden="true" />
                           <p className="mt-3 font-semibold text-slate-700">Chưa có đơn đăng ký nào</p>

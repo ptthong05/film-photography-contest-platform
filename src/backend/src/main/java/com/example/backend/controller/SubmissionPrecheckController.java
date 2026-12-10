@@ -5,27 +5,31 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
-import com.example.backend.ai.AiModuleClient;
 import com.example.backend.entity.Contest;
-import com.example.backend.entity.Submission;
+import com.example.backend.enums.RegistrationStatus;
 import com.example.backend.enums.Role;
 import com.example.backend.exception.BadRequestException;
+import com.example.backend.exception.Tv3Exception;
+import com.example.backend.repository.ContestRegistrationRepository;
 import com.example.backend.repository.ContestRepository;
 import com.example.backend.repository.SubmissionRepository;
 import com.example.backend.security.AuthenticatedUser;
-import com.example.backend.service.PerceptualDuplicateService;
+import com.example.backend.service.SubmissionAiVerificationService;
+import com.example.backend.storage.ImageValidator;
 
 /**
- * Endpoint kiểm tra điều kiện và đối chiếu trùng lặp ảnh bằng Perceptual Hash / AI Module
+ * Endpoint kiểm tra điều kiện và đối chiếu pHash / EXIF / Metadata / AI Module
  * trước khi thí sinh bấm xác nhận nộp bài dự thi chính thức.
  */
 @RestController
@@ -37,36 +41,49 @@ public class SubmissionPrecheckController {
 
     public record PrecheckResponse(
             boolean passed,
+            boolean flagged,
+            boolean autoApproveWhenClean,
             boolean duplicateDetected,
             Double similarityScore,
             String matchedSubmissionId,
             String matchedSubmissionTitle,
             String matchedContestTitle,
+            List<String> flagReasons,
+            List<String> suggestedTags,
             List<CheckItem> checks) {
     }
 
-    private final PerceptualDuplicateService perceptualDuplicateService;
+    private final SubmissionAiVerificationService verificationService;
     private final SubmissionRepository submissions;
     private final ContestRepository contests;
-    private final AiModuleClient aiModuleClient;
+    private ImageValidator imageValidator;
+    private ContestRegistrationRepository registrationRepository;
 
     public SubmissionPrecheckController(
-            PerceptualDuplicateService perceptualDuplicateService,
+            SubmissionAiVerificationService verificationService,
             SubmissionRepository submissions,
-            ContestRepository contests,
-            AiModuleClient aiModuleClient) {
-        this.perceptualDuplicateService = perceptualDuplicateService;
+            ContestRepository contests) {
+        this.verificationService = verificationService;
         this.submissions = submissions;
         this.contests = contests;
-        this.aiModuleClient = aiModuleClient;
+    }
+
+    @Autowired(required = false)
+    public void setOptionalValidators(
+            ImageValidator imageValidator,
+            ContestRegistrationRepository registrationRepository) {
+        this.imageValidator = imageValidator;
+        this.registrationRepository = registrationRepository;
     }
 
     @PostMapping(value = "/precheck", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @Transactional(readOnly = true)
     public PrecheckResponse precheck(
             @AuthenticationPrincipal AuthenticatedUser currentUser,
             @RequestParam("contestId") String contestId,
             @RequestParam("title") String title,
             @RequestParam(value = "category", required = false) String category,
+            @RequestParam(value = "frameId", required = false) String frameId,
             @RequestParam(value = "filmBrand", required = false) String filmBrand,
             @RequestParam(value = "filmStock", required = false) String filmStock,
             @RequestParam(value = "iso", required = false) String iso,
@@ -98,7 +115,7 @@ public class SubmissionPrecheckController {
         Contest contest = resolveContest(cleanContestId);
         String contestName = contest != null ? contest.getTitle() : ("Cuộc thi #" + cleanContestId);
 
-        // 1. Điều kiện cuộc thi & giới hạn 1 bài / thí sinh / cuộc thi
+        // 1. Điều kiện cuộc thi, đăng ký được duyệt, thể loại & giới hạn 1 bài / thí sinh / cuộc thi
         if (contest == null) {
             checks.add(new CheckItem(
                     "Điều kiện cuộc thi & Đăng ký hợp lệ",
@@ -108,6 +125,20 @@ public class SubmissionPrecheckController {
             checks.add(new CheckItem(
                     "Điều kiện cuộc thi & Đăng ký hợp lệ",
                     String.format("Cuộc thi \"%s\" đã hết hạn nhận bài.", contestName),
+                    "FAIL"));
+        } else if (registrationRepository != null && registrationRepository.findByContestIdAndUserId(contest.getId(), currentUser.id())
+                .map(reg -> reg.getStatus() != RegistrationStatus.APPROVED)
+                .orElse(true)) {
+            checks.add(new CheckItem(
+                    "Điều kiện cuộc thi & Đăng ký hợp lệ",
+                    String.format("Đơn đăng ký cuộc thi \"%s\" chưa được Ban tổ chức duyệt.", contestName),
+                    "FAIL"));
+        } else if (contest.getCategory() != null
+                && (isBlank(category) || !category.trim().equalsIgnoreCase(contest.getCategory().getName()))) {
+            checks.add(new CheckItem(
+                    "Điều kiện cuộc thi & Đăng ký hợp lệ",
+                    String.format("Thể loại \"%s\" chưa khớp thể loại chính thức \"%s\" của cuộc thi.",
+                            safe(category), contest.getCategory().getName()),
                     "FAIL"));
         } else if (submissions.countByContestIdAndParticipantId(cleanContestId, currentUser.id()) > 0) {
             checks.add(new CheckItem(
@@ -121,6 +152,30 @@ public class SubmissionPrecheckController {
                     "PASS"));
         }
 
+        // 1b. Kiểm tra định dạng, phần mở rộng, MIME và tính toàn vẹn tệp ảnh trước khi cho nộp
+        if (imageValidator != null) {
+            String fileValidationError = null;
+            try {
+                imageValidator.validate(file);
+                if (negativeFile != null && !negativeFile.isEmpty()) {
+                    imageValidator.validate(negativeFile);
+                }
+            } catch (Tv3Exception ex) {
+                fileValidationError = ex.getMessage();
+            }
+            if (fileValidationError != null) {
+                checks.add(new CheckItem(
+                        "Kiểm tra tệp ảnh & Định dạng file",
+                        fileValidationError,
+                        "FAIL"));
+            } else {
+                checks.add(new CheckItem(
+                        "Kiểm tra tệp ảnh & Định dạng file",
+                        "Tệp ảnh đúng định dạng, phần mở rộng khớp nội dung ảnh.",
+                        "PASS"));
+            }
+        }
+
         // 2. Hồ sơ 10 trường metadata phim
         List<String> missingFields = collectMissingMetadata(
                 category, filmBrand, filmStock, iso, camera, lens, format,
@@ -132,61 +187,51 @@ public class SubmissionPrecheckController {
                             safe(filmBrand), safe(filmStock), safe(iso), safe(camera), safe(lens), safe(frameNumber)),
                     "PASS"));
         } else {
+            if (title == null || title.isBlank()) {
+                missingFields.add(0, "Tên tác phẩm");
+            }
             checks.add(new CheckItem(
                     "Hồ sơ 10 trường Metadata ảnh phim",
                     "Còn thiếu thông tin bắt buộc: " + String.join(", ", missingFields),
                     "FAIL"));
         }
 
-        // 3. Kiểm tra trùng lặp ảnh bằng Perceptual Hash DCT trên toàn bộ cuộc thi
-        var dup = perceptualDuplicateService.precheckAcrossContests(imageBytes, submissions);
-        String matchedTitle = null;
-        String matchedContestTitle = null;
-        if (dup.duplicateDetected() && dup.matchedSubmissionId() != null) {
-            Submission matched = submissions.findById(dup.matchedSubmissionId()).orElse(null);
-            matchedTitle = matched != null ? matched.getTitle() : dup.matchedSubmissionId();
-            Contest matchedContest = dup.matchedContestId() == null ? null : resolveContest(dup.matchedContestId());
-            matchedContestTitle = matchedContest != null
-                    ? matchedContest.getTitle()
-                    : (dup.matchedContestId() != null ? "Cuộc thi #" + dup.matchedContestId() : "hệ thống");
-            double pct = Math.round(dup.similarityScore() * 1000.0) / 10.0;
-            checks.add(new CheckItem(
-                    "AI Kiểm tra trùng lặp ảnh (Perceptual Hash)",
-                    String.format(
-                            "Vi phạm quy chế: phát hiện ảnh trùng lặp (%.1f%%) với tác phẩm \"%s\" đã nộp ở cuộc thi \"%s\".",
-                            pct, matchedTitle, matchedContestTitle),
-                    "FAIL"));
-        } else {
-            double pct = Math.round(dup.similarityScore() * 1000.0) / 10.0;
-            checks.add(new CheckItem(
-                    "AI Kiểm tra trùng lặp ảnh (Perceptual Hash)",
-                    dup.similarityScore() > 0
-                            ? String.format("Ảnh hợp lệ (độ tương đồng cao nhất trên toàn hệ thống: %.1f%% < ngưỡng 90%%).", pct)
-                            : "Ảnh hợp lệ, chưa ghi nhận trùng lặp trên toàn hệ thống.",
-                    "PASS"));
-        }
+        // 3. Chạy tổng hợp 4 lớp kiểm tra AI (pHash, EXIF, Metadata Consistency, AI Module Deepfake + CLIP)
+        Integer parsedIso = parseOptionalInt(iso);
+        var outcome = verificationService.evaluate(
+                "precheck",
+                currentUser.id(),
+                frameId,
+                filmBrand,
+                filmStock,
+                parsedIso,
+                camera,
+                format,
+                frameNumber,
+                imageBytes,
+                file.getOriginalFilename());
+        checks.addAll(outcome.checkItems());
 
-        // 4. Trạng thái AI Module & Bằng chứng phim thật
-        boolean aiModuleOnline = isAiModuleOnline();
         String negativeDetail = (negativeFile != null && !negativeFile.isEmpty())
                 ? String.format("Đã đính kèm file âm bản (%s).", negativeFile.getOriginalFilename())
-                : "Đạt chuẩn gửi kiểm định phim thật; khuyến khích đính kèm thêm âm bản.";
-        String aiStatusDetail = aiModuleOnline
-                ? "AI Module đang hoạt động trực tuyến; " + negativeDetail
-                : "Đã kiểm tra pHash 64-bit tại máy chủ; " + negativeDetail;
+                : "Khuyến khích đính kèm thêm ảnh dải âm bản để tăng độ tin cậy.";
         checks.add(new CheckItem(
-                "Xác thực phim hóa chất & Kiểm định AI",
-                aiStatusDetail,
+                "Bằng chứng âm bản (Negative Scan)",
+                negativeDetail,
                 "PASS"));
 
         boolean passed = checks.stream().noneMatch(item -> "FAIL".equals(item.status()));
         return new PrecheckResponse(
                 passed,
-                dup.duplicateDetected(),
-                dup.similarityScore(),
-                dup.matchedSubmissionId(),
-                matchedTitle,
-                matchedContestTitle,
+                false,
+                true,
+                outcome.duplicateDetected(),
+                outcome.similarityScore(),
+                outcome.matchedSubmissionId(),
+                outcome.matchedSubmissionTitle(),
+                outcome.matchedContestTitle(),
+                outcome.flagReasons(),
+                outcome.suggestedTags(),
                 checks);
     }
 
@@ -198,12 +243,14 @@ public class SubmissionPrecheckController {
         }
     }
 
-    private boolean isAiModuleOnline() {
+    private static Integer parseOptionalInt(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
         try {
-            var health = aiModuleClient.health();
-            return "UP".equalsIgnoreCase(health.status()) || "OK".equalsIgnoreCase(health.status());
-        } catch (RuntimeException ignored) {
-            return false;
+            return Integer.valueOf(raw.trim());
+        } catch (NumberFormatException ex) {
+            return null;
         }
     }
 

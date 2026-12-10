@@ -13,26 +13,32 @@ import {
   Trash2,
   Check,
   Clock,
+  XCircle,
+  Camera,
 } from 'lucide-react';
 import {
   toParticipantContest,
   type ParticipantContest,
 } from '../../../services/unifiedContestService';
-import { isSubmissionDeadlinePassed } from '../../../services/contestSyncService';
 import { ParticipantContestDetailPage } from './ParticipantContestDetailPage';
 import { contestService } from '../../../services/contestService';
+import type { RegistrationStatus } from '../../../services/registrationService';
 
 export type ContestItem = ParticipantContest;
 
 export interface ContestsTabProps {
   registeredIds?: string[];
+  registrationStatuses?: Record<string, RegistrationStatus>;
+  submittedIds?: string[];
   onToggleRegister?: (contestId: string) => void;
-  onNavigateSubmit?: () => void;
+  onNavigateSubmit?: (contestId?: string) => void;
   filterRegisteredOnly?: boolean;
 }
 
 export function ContestsTab({
   registeredIds = [],
+  registrationStatuses = {},
+  submittedIds = [],
   onToggleRegister,
   onNavigateSubmit,
   filterRegisteredOnly = false,
@@ -63,12 +69,14 @@ export function ContestsTab({
     window.addEventListener('filmcontest:contests-updated', loadServerContests);
     window.addEventListener('contestRegistrationChanged', loadServerContests);
     window.addEventListener('assignmentChanged', loadServerContests);
+    window.addEventListener('focus', loadServerContests);
     window.addEventListener('storage', loadServerContests);
     return () => {
       isMounted = false;
       window.removeEventListener('filmcontest:contests-updated', loadServerContests);
       window.removeEventListener('contestRegistrationChanged', loadServerContests);
       window.removeEventListener('assignmentChanged', loadServerContests);
+      window.removeEventListener('focus', loadServerContests);
       window.removeEventListener('storage', loadServerContests);
     };
   }, []);
@@ -85,6 +93,14 @@ export function ContestsTab({
     e?: React.MouseEvent
   ) => {
     if (e) e.stopPropagation();
+    if (registrationStatuses[contestId] === 'REJECTED') {
+      showToast('⛔ Đơn đăng ký cuộc thi này đã bị từ chối, không thể đăng ký lại.');
+      return;
+    }
+    if (isReg && registrationStatuses[contestId] === 'APPROVED') {
+      showToast('ℹ️ Đơn đăng ký đã được Ban tổ chức duyệt, không thể hủy.');
+      return;
+    }
     const target = contests.find((c) => c.id === contestId);
     if (!isReg && target?.status === 'Sắp diễn ra') {
       showToast(`⚠️ Cuộc thi "${contestTitle}" sắp diễn ra, chưa mở cổng đăng ký!`);
@@ -95,13 +111,13 @@ export function ContestsTab({
       showToast(
         isReg
           ? `❌ Đã hủy đăng ký cuộc thi "${contestTitle}".`
-          : `✅ Đã đăng ký thành công cuộc thi "${contestTitle}"!`
+          : `✅ Đã gửi đơn đăng ký "${contestTitle}" tới Ban tổ chức!`
       );
     }
   };
 
   const baseContests = filterRegisteredOnly
-    ? contests.filter((item) => registeredIds.includes(item.id))
+    ? contests.filter((item) => registeredIds.includes(item.id) || registrationStatuses[item.id] === 'REJECTED')
     : contests;
 
   const filteredContests =
@@ -112,10 +128,14 @@ export function ContestsTab({
   // Khi bấm xem chi tiết cuộc thi: HIỂN THỊ DẠNG TRANG (PAGE) RIÊNG BIỆT, KHÔNG DÙNG MODAL GIỮA MÀN HÌNH
   if (selectedContest) {
     const isReg = registeredIds.includes(selectedContest.id);
+    const regStatus = registrationStatuses[selectedContest.id];
+    const hasSubmitted = submittedIds.includes(selectedContest.id);
     return (
       <ParticipantContestDetailPage
         contest={selectedContest}
         isRegistered={isReg}
+        registrationStatus={regStatus}
+        hasSubmitted={hasSubmitted}
         onToggleRegister={() =>
           handleRegisterClick(selectedContest.id, selectedContest.title, isReg)
         }
@@ -205,7 +225,10 @@ export function ContestsTab({
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
           {filteredContests.map((contest) => {
             const isReg = registeredIds.includes(contest.id);
-            const isDeadlinePassed = isSubmissionDeadlinePassed(contest);
+            const regStatus = registrationStatuses[contest.id];
+            const isRejectedReg = regStatus === 'REJECTED';
+            const isApprovedReg = isReg && regStatus === 'APPROVED';
+            const hasSubmitted = submittedIds.includes(contest.id);
 
             return (
               <div
@@ -231,22 +254,27 @@ export function ContestsTab({
                       >
                         ● {contest.status}
                       </span>
-                      {isDeadlinePassed && (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-rose-600 text-white shadow-xs">
-                          ⏰ Hết hạn nộp
-                        </span>
-                      )}
                     </div>
 
                     <div className="absolute top-2.5 right-2.5">
                       <span
                         className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold shadow-xs ${
-                          isReg
+                          isRejectedReg
+                            ? 'bg-rose-600 text-white'
+                            : isApprovedReg
                             ? 'bg-emerald-600 text-white'
+                            : isReg
+                            ? 'bg-amber-500 text-white'
                             : 'bg-white/90 text-slate-700 backdrop-blur-xs'
                         }`}
                       >
-                        {isReg ? 'Đã đăng ký' : 'Chưa đăng ký'}
+                        {isRejectedReg
+                          ? 'Đã từ chối'
+                          : isApprovedReg
+                          ? 'Đã duyệt'
+                          : isReg
+                          ? 'Chờ BTC duyệt'
+                          : 'Chưa đăng ký'}
                       </span>
                     </div>
 
@@ -285,7 +313,38 @@ export function ContestsTab({
                     <Eye className="w-3.5 h-3.5" /> Chi tiết
                   </button>
 
-                  {contest.status === 'Đã kết thúc' ? (
+                  {isRejectedReg ? (
+                    <button
+                      type="button"
+                      disabled
+                      title="Ban tổ chức đã từ chối đơn đăng ký này, không thể đăng ký lại"
+                      className="w-full py-2 px-2 bg-rose-50 text-rose-600 border border-rose-200 font-semibold text-xs rounded-lg cursor-not-allowed flex items-center justify-center gap-1 shadow-xs"
+                    >
+                      <XCircle className="w-3.5 h-3.5" /> Đã từ chối
+                    </button>
+                  ) : isApprovedReg ? (
+                    hasSubmitted ? (
+                      <button
+                        type="button"
+                        disabled
+                        title="Bạn đã nộp tác phẩm cho cuộc thi này"
+                        className="w-full py-2 px-2 bg-slate-200 text-slate-500 border border-slate-300 font-semibold text-xs rounded-lg cursor-not-allowed flex items-center justify-center gap-1 opacity-80"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" /> Đã nộp tác phẩm
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onNavigateSubmit?.(contest.id);
+                        }}
+                        className="w-full py-2 px-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs rounded-lg transition cursor-pointer flex items-center justify-center gap-1 active:scale-95 shadow-xs"
+                      >
+                        <Camera className="w-3.5 h-3.5" /> Nộp bài dự thi
+                      </button>
+                    )
+                  ) : contest.status === 'Đã kết thúc' ? (
                     <button
                       type="button"
                       onClick={() => setSelectedContest(contest)}

@@ -14,6 +14,7 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
+import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 
@@ -44,11 +45,18 @@ public class ContestRegistration {
     @Column(columnDefinition = "TEXT")
     private String note;
 
-    @Column(name = "registered_at", insertable = false, updatable = false)
+    @Column(name = "registered_at", updatable = false)
     private LocalDateTime registeredAt;
 
     @Column(name = "reviewed_at")
     private LocalDateTime reviewedAt;
+
+    @PrePersist
+    protected void onCreate() {
+        if (registeredAt == null) {
+            registeredAt = LocalDateTime.now();
+        }
+    }
 
     public ContestRegistration() {
     }

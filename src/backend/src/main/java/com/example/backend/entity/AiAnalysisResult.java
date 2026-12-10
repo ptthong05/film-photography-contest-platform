@@ -62,6 +62,9 @@ public class AiAnalysisResult extends BaseEntity {
     @Column(name = "suggested_tags_json", columnDefinition = "TEXT")
     private String suggestedTagsJson = "[]";
 
+    @Column(name = "flag_reasons_json", columnDefinition = "TEXT")
+    private String flagReasonsJson = "[]";
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     private AiAnalysisStatus status;
@@ -102,6 +105,8 @@ public class AiAnalysisResult extends BaseEntity {
     public void setAiDetectionScore(Double aiDetectionScore) { this.aiDetectionScore = aiDetectionScore; }
     public String getSuggestedTagsJson() { return suggestedTagsJson; }
     public void setSuggestedTagsJson(String suggestedTagsJson) { this.suggestedTagsJson = suggestedTagsJson; }
+    public String getFlagReasonsJson() { return flagReasonsJson; }
+    public void setFlagReasonsJson(String flagReasonsJson) { this.flagReasonsJson = flagReasonsJson; }
     public AiAnalysisStatus getStatus() { return status; }
     public void setStatus(AiAnalysisStatus status) { this.status = status; }
     public String getErrorMessage() { return errorMessage; }

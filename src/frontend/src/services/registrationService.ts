@@ -41,4 +41,16 @@ export const registrationService = {
       method: "PATCH",
     });
   },
+
+  approveAllRegistrations: (contestId?: number | string) => {
+    const query = contestId ? `?contestId=${encodeURIComponent(String(contestId))}` : "";
+    return request<RegistrationItem[]>(`/registrations/approve-all${query}`, {
+      method: "PATCH",
+    });
+  },
+
+  cancelRegistration: (contestId: number | string) =>
+    request<void>(`/registrations/contest/${contestId}`, {
+      method: "DELETE",
+    }),
 };

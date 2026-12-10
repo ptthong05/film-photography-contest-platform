@@ -48,24 +48,30 @@ public class ContestRegistrationService {
         if (contest.getRegistrationDeadline() != null && now.isAfter(contest.getRegistrationDeadline())) {
             throw new IllegalArgumentException("Đã quá hạn chót đăng ký tham gia cuộc thi này");
         }
-        if (registrationRepository.existsByContestIdAndUserId(contest.getId(), request.getUserId())) {
-            throw new DuplicateResourceException("Bạn đã đăng ký tham gia cuộc thi này trước đó rồi");
-        }
+        registrationRepository.findByContestIdAndUserId(contest.getId(), request.getUserId())
+                .ifPresent(existing -> {
+                    if (existing.getStatus() == RegistrationStatus.REJECTED) {
+                        throw new DuplicateResourceException("Đơn đăng ký cuộc thi này đã bị từ chối, không thể đăng ký lại");
+                    }
+                    throw new DuplicateResourceException("Bạn đã đăng ký tham gia cuộc thi này trước đó rồi");
+                });
 
         ContestRegistration registration = new ContestRegistration();
         registration.setContest(contest);
         registration.setUserId(request.getUserId());
         registration.setStatus(RegistrationStatus.PENDING);
         registration.setNote(request.getNote());
+        registration.setRegisteredAt(now);
 
         ContestRegistration saved = registrationRepository.save(registration);
         return toResponse(saved);
     }
 
     public List<RegistrationResponse> getRegistrationsByContest(Long contestId, RegistrationStatus status, AuthenticatedUser actor) {
-        Contest contest = contestRepository.findById(contestId)
-                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy cuộc thi"));
-        ContestService.requireManager(contest, actor);
+        if (!contestRepository.existsById(contestId)) {
+            throw new ResourceNotFoundException("Không tìm thấy cuộc thi");
+        }
+        requireOrganizerOrAdmin(actor);
         List<ContestRegistration> registrations = (status != null)
                 ? registrationRepository.findByContestIdAndStatus(contestId, status)
                 : registrationRepository.findByContestId(contestId);
@@ -90,10 +96,10 @@ public class ContestRegistrationService {
             throw new IllegalArgumentException("Trạng thái xét duyệt phải là APPROVED hoặc REJECTED");
         }
 
+        requireOrganizerOrAdmin(actor);
         ContestRegistration registration = registrationRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy đơn đăng ký với id: " + id));
 
-        ContestService.requireManager(registration.getContest(), actor);
         registration.setStatus(newStatus);
         if (note != null) {
             registration.setNote(note);
@@ -102,6 +108,46 @@ public class ContestRegistrationService {
 
         ContestRegistration updated = registrationRepository.save(registration);
         return toResponse(updated);
+    }
+
+    public List<RegistrationResponse> approveAllPending(Long contestId, AuthenticatedUser actor) {
+        requireOrganizerOrAdmin(actor);
+        if (contestId != null && !contestRepository.existsById(contestId)) {
+            throw new ResourceNotFoundException("Không tìm thấy cuộc thi");
+        }
+        List<ContestRegistration> pendingList = contestId != null
+                ? registrationRepository.findByContestIdAndStatus(contestId, RegistrationStatus.PENDING)
+                : registrationRepository.findByStatus(RegistrationStatus.PENDING);
+        LocalDateTime now = LocalDateTime.now();
+        for (ContestRegistration registration : pendingList) {
+            registration.setStatus(RegistrationStatus.APPROVED);
+            registration.setReviewedAt(now);
+        }
+        return registrationRepository.saveAll(pendingList)
+                .stream()
+                .map(this::toResponse)
+                .collect(Collectors.toList());
+    }
+
+    public void cancelPendingRegistration(Long contestId, AuthenticatedUser actor) {
+        if (actor == null || actor.role() != Role.PARTICIPANT) {
+            throw new Tv3Exception(403, "Chỉ tài khoản thí sinh mới có quyền hủy đăng ký");
+        }
+        ContestRegistration registration = registrationRepository.findByContestIdAndUserId(contestId, actor.id())
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy đơn đăng ký cuộc thi này"));
+        if (registration.getStatus() == RegistrationStatus.APPROVED) {
+            throw new Tv3Exception(409, "Đơn đăng ký đã được Ban tổ chức duyệt, không thể hủy");
+        }
+        if (registration.getStatus() == RegistrationStatus.REJECTED) {
+            throw new Tv3Exception(409, "Đơn đăng ký đã bị từ chối, không thể hủy");
+        }
+        registrationRepository.delete(registration);
+    }
+
+    private static void requireOrganizerOrAdmin(AuthenticatedUser actor) {
+        if (actor == null || (actor.role() != Role.ORGANIZER && actor.role() != Role.ADMIN)) {
+            throw new Tv3Exception(403, "Chỉ Ban tổ chức hoặc Quản trị viên mới có quyền xét duyệt đơn đăng ký");
+        }
     }
 
     private RegistrationResponse toResponse(ContestRegistration registration) {

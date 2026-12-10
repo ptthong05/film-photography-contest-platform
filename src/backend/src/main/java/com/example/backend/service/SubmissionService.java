@@ -3,13 +3,17 @@ package com.example.backend.service;
 import com.example.backend.dto.AiAnalysisResultResponse;
 import com.example.backend.dto.*;
 import com.example.backend.entity.*;
+import com.example.backend.enums.AiAnalysisStatus;
 import com.example.backend.enums.Role;
 import com.example.backend.enums.SubmissionStatus;
 import com.example.backend.exception.Tv3Exception;
 import com.example.backend.integration.*;
 import com.example.backend.repository.*;
 import com.example.backend.storage.*;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -36,6 +40,19 @@ public class SubmissionService {
     private final AiModuleAnalysisService aiModuleAnalysisService;
     private final ManualVerification verification;
     private final MetadataValidation metadataValidation;
+    private SubmissionAiVerificationService aiVerificationService;
+    private AiAnalysisResultRepository aiAnalysisResultRepository;
+    private ObjectMapper objectMapper;
+
+    @Autowired(required = false)
+    public void setAiVerificationDependencies(
+            SubmissionAiVerificationService aiVerificationService,
+            AiAnalysisResultRepository aiAnalysisResultRepository,
+            ObjectMapper objectMapper) {
+        this.aiVerificationService = aiVerificationService;
+        this.aiAnalysisResultRepository = aiAnalysisResultRepository;
+        this.objectMapper = objectMapper;
+    }
 
     public SubmissionService(
             SubmissionRepository s,
@@ -89,7 +106,32 @@ public class SubmissionService {
         Submission s = new Submission();
         s.setContestId(q.contestId());
         s.setParticipantId(a.id());
-        s.setStatus(SubmissionStatus.PENDING);
+        var meta = q.metadata();
+        SubmissionAiVerificationService.VerificationOutcome outcome = null;
+        if (aiVerificationService != null && main != null) {
+            outcome = aiVerificationService.evaluate(
+                    "pending-create",
+                    a.id(),
+                    q.frameId(),
+                    meta != null ? meta.getFilmBrand() : null,
+                    meta != null ? meta.getFilmStock() : null,
+                    meta != null ? meta.getIso() : null,
+                    meta != null ? meta.getCamera() : null,
+                    meta != null ? meta.getFilmFormat() : null,
+                    meta != null ? meta.getFrameNumber() : null,
+                    main,
+                    file != null ? file.getOriginalFilename() : null);
+            if (outcome.flagged()) {
+                throw new Tv3Exception(
+                        422,
+                        "Tác phẩm chưa đạt kiểm tra quy tắc AI: " + String.join("; ", outcome.flagReasons()));
+            }
+            s.setStatus(SubmissionStatus.VERIFIED);
+            s.setReviewedBy("AI_AUTO");
+            s.setReviewedAt(Instant.now());
+        } else {
+            s.setStatus(SubmissionStatus.PENDING);
+        }
         apply(s, q, frame);
         if (reuseScan) {
             s.setImagePublicId(frame.getScanPublicId());
@@ -101,14 +143,57 @@ public class SubmissionService {
         Submission saved = submissions.saveAndFlush(s);
         if (main != null) {
             AiAnalysisResult analysis = perceptualDuplicateService.analyze(saved.getId(), saved.getContestId(), main);
-            aiModuleAnalysisService.enqueue(analysis, saved);
+            if (outcome != null && aiAnalysisResultRepository != null) {
+                persistAiVerificationOutcome(analysis, outcome);
+            } else {
+                aiModuleAnalysisService.enqueue(analysis, saved);
+            }
         }
-        return SubmissionResponse.from(saved);
+        return enrich(SubmissionResponse.from(saved));
+    }
+
+    private void persistAiVerificationOutcome(
+            AiAnalysisResult analysis,
+            SubmissionAiVerificationService.VerificationOutcome outcome) {
+        analysis.setDuplicateFlag(outcome.duplicateDetected());
+        if (outcome.similarityScore() != null) {
+            analysis.setSimilarityScore(outcome.similarityScore());
+        }
+        if (outcome.matchedSubmissionId() != null) {
+            analysis.setMatchedSubmissionId(outcome.matchedSubmissionId());
+        }
+        analysis.setAiGeneratedFlag(outcome.aiGeneratedFlagged());
+        if (outcome.aiDetectionScore() != null) {
+            analysis.setAiDetectionScore(outcome.aiDetectionScore());
+        }
+        if (outcome.aiModelName() != null) {
+            analysis.setAiModelName(outcome.aiModelName());
+            analysis.setAiModelVersion(outcome.aiModelVersion());
+        }
+        if (outcome.tagModelName() != null) {
+            analysis.setTagModelName(outcome.tagModelName());
+            analysis.setTagModelVersion(outcome.tagModelVersion());
+        }
+        analysis.setSuggestedTagsJson(toJsonQuietly(outcome.suggestedTags()));
+        analysis.setFlagReasonsJson(toJsonQuietly(outcome.flagReasons()));
+        analysis.setStatus(AiAnalysisStatus.COMPLETED);
+        analysis.setCheckedAt(Instant.now());
+        aiAnalysisResultRepository.save(analysis);
+    }
+
+    private String toJsonQuietly(List<String> values) {
+        if (objectMapper == null) return "[]";
+        try {
+            return objectMapper.writeValueAsString(values == null ? List.of() : values);
+        } catch (JsonProcessingException ex) {
+            return "[]";
+        }
     }
 
     public List<SubmissionResponse> mine() {
         return submissions.findByParticipantId(actors.require(Role.PARTICIPANT).id()).stream()
                 .map(SubmissionResponse::from)
+                .map(this::enrich)
                 .toList();
     }
 
@@ -177,7 +262,8 @@ public class SubmissionService {
         Frame frame = linked(q); // Khóa cuộn trước bài để giữ thứ tự khóa.
         Submission s = locked(id);
         owned(s, a);
-        pending(s);
+        if (s.getStatus() != SubmissionStatus.PENDING && !"AI_AUTO".equals(s.getReviewedBy()))
+            throw new Tv3Exception(409, "Chỉ sửa/xóa/duyệt bài PENDING");
         // Khóa tác phẩm sau khi đã yêu cầu bằng chứng để hồ sơ xác minh không bị thay nội dung.
         if (s.getEvidenceState() != com.example.backend.enums.EvidenceState.NONE)
             throw new Tv3Exception(409, "Không đổi tác phẩm khi đang xác minh bằng chứng");
@@ -217,7 +303,8 @@ public class SubmissionService {
         ports.contests().lockEditableContest(initial.getContestId(), a.id(), Instant.now());
         Submission s = locked(id);
         owned(s, a);
-        pending(s);
+        if (s.getStatus() != SubmissionStatus.PENDING && !"AI_AUTO".equals(s.getReviewedBy()))
+            throw new Tv3Exception(409, "Chỉ sửa/xóa/duyệt bài PENDING");
         if (verification.hasHistory(id))
             throw new Tv3Exception(409, "Không xóa bài có lịch sử xác minh");
         deleteMainAfterCommit(s);
@@ -318,7 +405,8 @@ public class SubmissionService {
         Actor a = actors.require(Role.PARTICIPANT);
         Submission s = locked(id);
         owned(s, a);
-        pending(s);
+        if (s.getStatus() != SubmissionStatus.PENDING && !"AI_AUTO".equals(s.getReviewedBy()))
+            throw new Tv3Exception(409, "Chỉ sửa/xóa/duyệt bài PENDING");
         if (s.getEvidenceState() != com.example.backend.enums.EvidenceState.REQUESTED)
             throw new Tv3Exception(409, "Không có yêu cầu bổ sung bằng chứng");
         var asset = images.uploadPrivate(validator.validate(file));

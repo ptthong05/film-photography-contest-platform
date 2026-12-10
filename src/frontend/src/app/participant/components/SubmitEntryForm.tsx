@@ -11,6 +11,8 @@ import { participantStorageKey } from '../../../utils/participantStorage';
 import type { FilmRollItem } from './FilmRollTab';
 
 interface SubmitEntryFormProps {
+  registeredIds?: string[];
+  preferredContestId?: string;
   onSubmitSuccess?: () => void;
   setActiveTab?: (tab: string) => void;
 }
@@ -126,7 +128,7 @@ function readSubmitDraft(): SubmitDraft {
   }
 }
 
-export function SubmitEntryForm({ onSubmitSuccess }: SubmitEntryFormProps) {
+export function SubmitEntryForm({ registeredIds = [], preferredContestId, onSubmitSuccess }: SubmitEntryFormProps) {
   const initialDraft = readSubmitDraft();
 
   const [title, setTitle] = useState(() => initialDraft.title ?? '');
@@ -134,7 +136,9 @@ export function SubmitEntryForm({ onSubmitSuccess }: SubmitEntryFormProps) {
   const [category, setCategory] = useState(() => initialDraft.category ?? 'Đời sống');
 
   const [registeredContests, setRegisteredContests] = useState<ContestOption[]>([]);
-  const [selectedContestId, setSelectedContestId] = useState<string>(() => initialDraft.selectedContestId ?? '');
+  const [selectedContestId, setSelectedContestId] = useState<string>(
+    () => preferredContestId ?? initialDraft.selectedContestId ?? '',
+  );
   const [isContestDropdownOpen, setIsContestDropdownOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
@@ -145,8 +149,9 @@ export function SubmitEntryForm({ onSubmitSuccess }: SubmitEntryFormProps) {
   const [masterData, setMasterData] = useState<MasterDataItemDto[]>([]);
   const [submittedContestIds, setSubmittedContestIds] = useState<Set<string>>(() => new Set());
   const initialRollSyncedRef = useRef(false);
+  const hasManuallySelectedContestRef = useRef(false);
 
-  const loadSubmittedContestIds = async () => {
+  const loadSubmittedContestIds = async (): Promise<Set<string>> => {
     const ids = new Set<string>();
     if (authService.getToken()) {
       try {
@@ -155,7 +160,7 @@ export function SubmitEntryForm({ onSubmitSuccess }: SubmitEntryFormProps) {
           if (item.contestId) ids.add(String(item.contestId));
         }
         setSubmittedContestIds(ids);
-        return;
+        return ids;
       } catch {
         // Fallback sang storage theo userId nếu endpoint chưa khả dụng
       }
@@ -172,9 +177,45 @@ export function SubmitEntryForm({ onSubmitSuccess }: SubmitEntryFormProps) {
       // ignore storage error
     }
     setSubmittedContestIds(ids);
+    return ids;
   };
 
-  const loadContestsAndRegistrations = async () => {
+  const pickPreferredContestId = (
+    list: ContestOption[],
+    prevId: string,
+    submittedIds: Set<string>,
+  ): string => {
+    if (preferredContestId && list.some((o) => o.id === preferredContestId)) {
+      return preferredContestId;
+    }
+    if (hasManuallySelectedContestRef.current && prevId && list.some((o) => o.id === prevId)) {
+      return prevId;
+    }
+    if (prevId && list.some((o) => o.id === prevId) && !submittedIds.has(prevId)) {
+      return prevId;
+    }
+    const firstUnsubmitted = list.find((o) => !submittedIds.has(o.id));
+    if (firstUnsubmitted) {
+      return firstUnsubmitted.id;
+    }
+    if (prevId && list.some((o) => o.id === prevId)) {
+      return prevId;
+    }
+    return list[0]?.id || '';
+  };
+
+  useEffect(() => {
+    if (!preferredContestId) return;
+    const matched = registeredContests.find((c) => c.id === preferredContestId);
+    if (matched) {
+      hasManuallySelectedContestRef.current = true;
+      setSelectedContestId(matched.id);
+      setCategory(matched.category);
+    }
+  }, [preferredContestId, registeredContests]);
+
+  const loadContestsAndRegistrations = async (submittedIdsOverride?: Set<string>) => {
+    const submittedIds = submittedIdsOverride ?? (await loadSubmittedContestIds());
     try {
       const authUser = authService.getCurrentUser();
       const [apiContestsResult, apiRegsResult] = await Promise.allSettled([
@@ -187,31 +228,32 @@ export function SubmitEntryForm({ onSubmitSuccess }: SubmitEntryFormProps) {
 
       if (apiContestsResult.status === 'fulfilled') {
         const regMap = new Map(apiRegs.map((r) => [String(r.contestId), r.status]));
-        let localRegIds: string[] = [];
-        if (apiRegsResult.status === 'rejected') {
-          try {
-            const rawIds = localStorage.getItem(participantStorageKey('participant_registered_contests'));
-            const parsed: unknown = rawIds ? JSON.parse(rawIds) : [];
-            if (Array.isArray(parsed)) localRegIds = parsed.map(String);
-          } catch {
-            localRegIds = [];
+        let approvedFallbackIds: string[] = [];
+        try {
+          const rawApproved = localStorage.getItem(participantStorageKey('participant_approved_contests'));
+          const parsedApproved: unknown = rawApproved ? JSON.parse(rawApproved) : [];
+          if (Array.isArray(parsedApproved)) {
+            approvedFallbackIds = parsedApproved.map(String);
           }
+        } catch {
+          approvedFallbackIds = [];
         }
         const mapped: ContestOption[] = apiContests.map((c) => ({
           id: String(c.id),
           title: c.title || c.name,
           status: c.status === 'ONGOING' ? 'Đang diễn ra' : c.status === 'UPCOMING' ? 'Sắp diễn ra' : 'Đã kết thúc',
           endDate: c.endDate,
-          category: (c.tags && c.tags[0]) || 'Đời sống',
+          category: c.categoryName || (c.tags && c.tags[0]) || 'Đời sống',
           regStatus: regMap.get(String(c.id)),
         }));
-        const registeredOnly =
+        const registeredOnly = mapped.filter((c) =>
           apiRegsResult.status === 'fulfilled'
-            ? mapped.filter((c) => c.regStatus && c.regStatus !== 'REJECTED')
-            : mapped.filter((c) => localRegIds.includes(c.id));
+            ? c.regStatus === 'APPROVED'
+            : approvedFallbackIds.includes(c.id),
+        );
         setRegisteredContests(registeredOnly);
         setSelectedContestId((prev) => {
-          const nextId = prev && registeredOnly.some((o) => o.id === prev) ? prev : registeredOnly[0]?.id || '';
+          const nextId = pickPreferredContestId(registeredOnly, prev, submittedIds);
           const matched = registeredOnly.find((o) => o.id === nextId);
           if (matched) setCategory(matched.category);
           return nextId;
@@ -235,13 +277,16 @@ export function SubmitEntryForm({ onSubmitSuccess }: SubmitEntryFormProps) {
           category: (found?.tags && found.tags[0]) || 'Đời sống',
         };
       });
-      const savedIds = localStorage.getItem(participantStorageKey('participant_registered_contests'));
+      const savedIds = localStorage.getItem(participantStorageKey('participant_approved_contests'));
       const ids: string[] = savedIds ? JSON.parse(savedIds) : [];
       const registeredOnly = allContests.filter((c) => ids.includes(c.id));
       setRegisteredContests(registeredOnly);
-      setSelectedContestId((prev) =>
-        prev && registeredOnly.some((o) => o.id === prev) ? prev : registeredOnly[0]?.id || '',
-      );
+      setSelectedContestId((prev) => {
+        const nextId = pickPreferredContestId(registeredOnly, prev, submittedIds);
+        const matched = registeredOnly.find((o) => o.id === nextId);
+        if (matched) setCategory(matched.category);
+        return nextId;
+      });
     } catch {
       // ignore fallback parse error
     }
@@ -326,21 +371,28 @@ export function SubmitEntryForm({ onSubmitSuccess }: SubmitEntryFormProps) {
 
   useEffect(() => {
     void loadContestsAndRegistrations();
-    void loadSubmittedContestIds();
     void loadRollsAndMaster();
 
     const handleRefresh = () => {
       void loadContestsAndRegistrations();
-      void loadSubmittedContestIds();
+    };
+    const handleAuthChanged = () => {
+      hasManuallySelectedContestRef.current = false;
+      setSelectedContestId('');
+      setSubmittedContestIds(new Set());
+      initialRollSyncedRef.current = false;
+      void loadContestsAndRegistrations();
+      void loadRollsAndMaster();
     };
     const handleRollsRefresh = () => {
       initialRollSyncedRef.current = false;
       void loadRollsAndMaster();
     };
-    window.addEventListener('authChanged', handleRefresh);
-    window.addEventListener('authChanged', handleRollsRefresh);
+    window.addEventListener('authChanged', handleAuthChanged);
     window.addEventListener('filmcontest:contests-updated', handleRefresh);
     window.addEventListener('contestRegistrationChanged', handleRefresh);
+    window.addEventListener('filmcontest:registrations-updated', handleRefresh);
+    window.addEventListener('focus', handleRefresh);
     window.addEventListener('entrySubmitted', handleRefresh);
     window.addEventListener('filmcontest:submissions-updated', handleRefresh);
     window.addEventListener('filmcontest:rolls-updated', handleRollsRefresh);
@@ -355,10 +407,11 @@ export function SubmitEntryForm({ onSubmitSuccess }: SubmitEntryFormProps) {
     document.addEventListener('mousedown', handleClickOutside);
 
     return () => {
-      window.removeEventListener('authChanged', handleRefresh);
-      window.removeEventListener('authChanged', handleRollsRefresh);
+      window.removeEventListener('authChanged', handleAuthChanged);
       window.removeEventListener('filmcontest:contests-updated', handleRefresh);
       window.removeEventListener('contestRegistrationChanged', handleRefresh);
+      window.removeEventListener('filmcontest:registrations-updated', handleRefresh);
+      window.removeEventListener('focus', handleRefresh);
       window.removeEventListener('entrySubmitted', handleRefresh);
       window.removeEventListener('filmcontest:submissions-updated', handleRefresh);
       window.removeEventListener('filmcontest:rolls-updated', handleRollsRefresh);
@@ -366,7 +419,7 @@ export function SubmitEntryForm({ onSubmitSuccess }: SubmitEntryFormProps) {
       window.removeEventListener('storage', handleRollsRefresh);
       document.removeEventListener('mousedown', handleClickOutside);
     };
-  }, []);
+  }, [registeredIds]);
 
   useEffect(() => {
     if (!selectedRollId) {
@@ -416,11 +469,12 @@ export function SubmitEntryForm({ onSubmitSuccess }: SubmitEntryFormProps) {
   const [imageFileName, setImageFileName] = useState<string>(() => initialDraft.imageFileName ?? '');
   const [selectedNegativeFile, setSelectedNegativeFile] = useState<File | null>(null);
   const [negativeFileName, setNegativeFileName] = useState<string>(() => initialDraft.negativeFileName ?? '');
-  const [successToast, setSuccessToast] = useState(false);
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [preCheckStatus, setPreCheckStatus] = useState<'IDLE' | 'CHECKING' | 'PASSED' | 'FAILED'>('IDLE');
   const [preCheckItems, setPreCheckItems] = useState<AiPreCheckItem[]>([]);
+  const [suggestedTags, setSuggestedTags] = useState<string[]>([]);
 
   // Tự động lưu bản nháp theo tài khoản để tải lại trang (F5) không mất dữ liệu đã nhập
   useEffect(() => {
@@ -487,6 +541,7 @@ export function SubmitEntryForm({ onSubmitSuccess }: SubmitEntryFormProps) {
   // Reset trạng thái kiểm tra AI nếu thí sinh sửa lại thông tin/ảnh sau khi quét
   useEffect(() => {
     setPreCheckStatus((prev) => (prev === 'CHECKING' ? prev : 'IDLE'));
+    setPreCheckItems([]);
   }, [
     selectedContestId,
     title,
@@ -568,6 +623,7 @@ export function SubmitEntryForm({ onSubmitSuccess }: SubmitEntryFormProps) {
     clearDraft();
     setPreCheckStatus('IDLE');
     setPreCheckItems([]);
+    setSuggestedTags([]);
     setTitle('');
     setDescription('');
     setUploadedImage(null);
@@ -582,7 +638,16 @@ export function SubmitEntryForm({ onSubmitSuccess }: SubmitEntryFormProps) {
     if (!uploadedImage) return null;
     try {
       const blob = await fetch(uploadedImage).then((res) => res.blob());
-      return new File([blob], imageFileName || 'film-scan.jpg', { type: blob.type || 'image/jpeg' });
+      const mimeType = blob.type || 'image/jpeg';
+      const expectedExt = mimeType.includes('png')
+        ? '.png'
+        : mimeType.includes('webp')
+          ? '.webp'
+          : mimeType.includes('tiff')
+            ? '.tiff'
+            : '.jpg';
+      const baseName = (imageFileName || 'film-scan').replace(/\.[^.]+$/, '');
+      return new File([blob], `${baseName}${expectedExt}`, { type: mimeType });
     } catch {
       return null;
     }
@@ -621,7 +686,7 @@ export function SubmitEntryForm({ onSubmitSuccess }: SubmitEntryFormProps) {
       return;
     }
     if (hasAlreadySubmitted) {
-      setSubmitError('Bạn đã nộp bài cho cuộc thi này rồi. Vui lòng vào mục "Bài dự thi của tôi" xóa bài đã nộp nếu muốn nộp lại.');
+      setSubmitError('Bạn đã nộp bài cho cuộc thi này rồi. Vui lòng chọn cuộc thi khác ở danh sách phía trên.');
       return;
     }
     if (isDeadlinePassed) {
@@ -639,6 +704,7 @@ export function SubmitEntryForm({ onSubmitSuccess }: SubmitEntryFormProps) {
 
     setPreCheckStatus('CHECKING');
     setPreCheckItems([]);
+    setSuggestedTags([]);
 
     const fileToCheck = await resolveImageFile();
 
@@ -646,7 +712,13 @@ export function SubmitEntryForm({ onSubmitSuccess }: SubmitEntryFormProps) {
       try {
         const result = await submissionService.precheckSubmission(buildSubmissionFormData(fileToCheck));
         setPreCheckItems(result.checks);
-        setPreCheckStatus(result.passed ? 'PASSED' : 'FAILED');
+        setSuggestedTags(Array.isArray(result.suggestedTags) ? result.suggestedTags : []);
+        const hasViolation =
+          !result.passed ||
+          Boolean(result.flagged) ||
+          result.duplicateDetected ||
+          result.checks.some((item) => item.status === 'FAIL' || item.status === 'WARN');
+        setPreCheckStatus(hasViolation ? 'FAILED' : 'PASSED');
         return;
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Không thể kết nối API kiểm tra AI.';
@@ -664,7 +736,7 @@ export function SubmitEntryForm({ onSubmitSuccess }: SubmitEntryFormProps) {
             },
           ]);
           setPreCheckStatus('FAILED');
-          setSubmitError(msg);
+          setSubmitError(null);
           return;
         }
       }
@@ -746,8 +818,8 @@ export function SubmitEntryForm({ onSubmitSuccess }: SubmitEntryFormProps) {
         ? {
             label: 'AI Kiểm tra ảnh scan & Trùng lặp (Duplicate Check)',
             detail: duplicateMatchContest
-              ? `Vi phạm: ảnh này trùng với tác phẩm "${duplicateMatchTitle}" đã nộp ở cuộc thi "${duplicateMatchContest}".`
-              : `Vi phạm: ảnh hoặc tên tác phẩm trùng với "${duplicateMatchTitle}" đã nộp trước đó.`,
+              ? `Phát hiện trùng lặp ảnh với tác phẩm "${duplicateMatchTitle}" đã nộp ở cuộc thi "${duplicateMatchContest}". Vui lòng chọn ảnh mới khác để kiểm tra lại.`
+              : `Phát hiện trùng lặp ảnh hoặc tên tác phẩm với "${duplicateMatchTitle}" đã nộp trước đó. Vui lòng chọn ảnh mới khác để kiểm tra lại.`,
             status: 'FAIL',
           }
         : {
@@ -766,7 +838,7 @@ export function SubmitEntryForm({ onSubmitSuccess }: SubmitEntryFormProps) {
       status: 'PASS',
     });
 
-    const hasFail = checks.some((item) => item.status === 'FAIL');
+    const hasFail = checks.some((item) => item.status === 'FAIL' || item.status === 'WARN');
     setPreCheckItems(checks);
     setPreCheckStatus(hasFail ? 'FAILED' : 'PASSED');
   };
@@ -785,7 +857,7 @@ export function SubmitEntryForm({ onSubmitSuccess }: SubmitEntryFormProps) {
       return;
     }
     if (hasAlreadySubmitted) {
-      setSubmitError('Bạn đã nộp bài cho cuộc thi này rồi. Vui lòng vào mục "Bài dự thi của tôi" xóa bài đã nộp nếu muốn nộp lại.');
+      setSubmitError('Bạn đã nộp bài cho cuộc thi này rồi. Vui lòng chọn cuộc thi khác ở danh sách phía trên.');
       return;
     }
     if (isDeadlinePassed) {
@@ -815,13 +887,13 @@ export function SubmitEntryForm({ onSubmitSuccess }: SubmitEntryFormProps) {
         window.dispatchEvent(new Event('assignmentChanged'));
         window.dispatchEvent(new Event('storage'));
         resetSubmittedFields();
-        setSuccessToast(true);
+        setSuccessMessage('Nộp tác phẩm thành công! AI xác nhận hợp lệ và đã chuyển tới Ban tổ chức với trạng thái Đã duyệt.');
 
         setTimeout(() => {
           setIsSubmitting(false);
-          setSuccessToast(false);
+          setSuccessMessage(null);
           onSubmitSuccess?.();
-        }, 1200);
+        }, 1400);
         return;
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Không thể nộp bài lên máy chủ.';
@@ -831,7 +903,16 @@ export function SubmitEntryForm({ onSubmitSuccess }: SubmitEntryFormProps) {
           msg.includes('chưa được kích hoạt') ||
           msg.includes('Failed to fetch');
         if (!isUnmountedEndpoint) {
-          setSubmitError(msg);
+          setPreCheckStatus('FAILED');
+          setPreCheckItems((prev) => [
+            ...prev.filter((item) => item.label !== 'Kiểm tra hợp lệ từ máy chủ'),
+            {
+              label: 'Kiểm tra hợp lệ từ máy chủ',
+              detail: msg,
+              status: 'FAIL',
+            },
+          ]);
+          setSubmitError(null);
           setIsSubmitting(false);
           return;
         }
@@ -858,7 +939,7 @@ export function SubmitEntryForm({ onSubmitSuccess }: SubmitEntryFormProps) {
         imageUrl: uploadedImage,
         submittedAt: nowIsoDate,
         createdAt: nowIsoTime,
-        status: 'Đang chờ duyệt',
+        status: 'Đã duyệt',
         filmBrand,
         filmStock,
         iso,
@@ -870,8 +951,8 @@ export function SubmitEntryForm({ onSubmitSuccess }: SubmitEntryFormProps) {
         developingLab: lab,
         scanningSpecs,
         negativeContactSheet: negativeSheet,
-        aiFlag: preCheckItems.some((c) => c.status === 'WARN') ? 'Cần đối chiếu trùng lặp' : 'Hợp lệ (Đã qua AI Pre-check)',
-        similarityScore: preCheckItems.some((c) => c.status === 'WARN') ? 'Cảnh báo trùng' : '0.0%'
+        aiFlag: 'Hợp lệ (AI tự động duyệt)',
+        similarityScore: '0.0%'
       };
 
       const entriesKey = participantStorageKey('participant_entries');
@@ -894,13 +975,13 @@ export function SubmitEntryForm({ onSubmitSuccess }: SubmitEntryFormProps) {
       window.dispatchEvent(new Event('storage'));
 
       resetSubmittedFields();
-      setSuccessToast(true);
+      setSuccessMessage('Nộp tác phẩm thành công! AI xác nhận hợp lệ và đã chuyển tới Ban tổ chức với trạng thái Đã duyệt.');
 
       setTimeout(() => {
         setIsSubmitting(false);
-        setSuccessToast(false);
+        setSuccessMessage(null);
         onSubmitSuccess?.();
-      }, 1200);
+      }, 1400);
 
     } catch {
       setIsSubmitting(false);
@@ -910,10 +991,10 @@ export function SubmitEntryForm({ onSubmitSuccess }: SubmitEntryFormProps) {
 
   return (
     <div className="space-y-5 w-full pb-16 font-sans text-slate-900">
-      {successToast && (
+      {successMessage && (
         <div className="fixed top-5 right-5 z-50 bg-emerald-600 text-white px-6 py-4 rounded-2xl shadow-2xl flex items-center gap-3 border border-emerald-500 font-black text-sm animate-bounce">
           <CheckCircle2 className="w-6 h-6 text-white" />
-          <span>Nộp tác phẩm thành công! Đã reset form để nộp tác phẩm tiếp theo.</span>
+          <span>{successMessage}</span>
         </div>
       )}
 
@@ -944,7 +1025,7 @@ export function SubmitEntryForm({ onSubmitSuccess }: SubmitEntryFormProps) {
             <div className="flex items-center gap-2.5 min-w-0 pr-2">
               <Trophy className="w-4 h-4 text-blue-600 shrink-0" />
               <span className="text-xs sm:text-sm font-bold text-slate-900 truncate">
-                {selectedContestObj?.title || (registeredContests.length === 0 ? "Bạn chưa đăng ký cuộc thi nào" : "Chọn cuộc thi...")}
+                {selectedContestObj?.title || (registeredContests.length === 0 ? "Chưa có cuộc thi được BTC duyệt đơn" : "Chọn cuộc thi...")}
               </span>
               {selectedContestObj && (
                 <span className={`shrink-0 px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
@@ -965,7 +1046,7 @@ export function SubmitEntryForm({ onSubmitSuccess }: SubmitEntryFormProps) {
             <div className="absolute top-full left-0 right-0 z-50 mt-1.5 max-h-64 overflow-y-auto rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl space-y-1">
               {registeredContests.length === 0 ? (
                 <div className="p-3 text-center text-xs text-slate-500">
-                  Bạn chưa đăng ký tham gia cuộc thi nào. Hãy vào tab <strong className="text-slate-700">Khám phá cuộc thi</strong> để đăng ký trước khi nộp bài.
+                  Chưa có cuộc thi nào được Ban tổ chức duyệt đơn đăng ký. Hãy đăng ký ở tab <strong className="text-slate-700">Khám phá cuộc thi</strong> và chờ Ban tổ chức duyệt trước khi nộp bài.
                 </div>
               ) : (
                 registeredContests.map((c) => {
@@ -975,6 +1056,7 @@ export function SubmitEntryForm({ onSubmitSuccess }: SubmitEntryFormProps) {
                     <div
                       key={c.id}
                       onClick={() => {
+                        hasManuallySelectedContestRef.current = true;
                         setSelectedContestId(c.id);
                         setCategory(c.category);
                         setIsContestDropdownOpen(false);
@@ -1006,7 +1088,7 @@ export function SubmitEntryForm({ onSubmitSuccess }: SubmitEntryFormProps) {
           )}
           {registeredContests.length === 0 && (
             <p className="text-xs text-amber-700 font-medium pt-1">
-              Chỉ các cuộc thi bạn đã đăng ký mới hiển thị ở đây. Vui lòng đăng ký cuộc thi trước khi nộp bài.
+              Chỉ các cuộc thi bạn đã đăng ký và được Ban tổ chức duyệt đơn mới hiển thị ở đây.
             </p>
           )}
         </div>
@@ -1017,7 +1099,7 @@ export function SubmitEntryForm({ onSubmitSuccess }: SubmitEntryFormProps) {
             <div className="space-y-1">
               <h4 className="font-bold text-sm">Bạn đã nộp bài dự thi cho cuộc thi này</h4>
               <p className="text-xs text-amber-800 leading-relaxed">
-                Mỗi cuộc thi đã đăng ký chỉ được phép nộp một bài dự thi. Nếu muốn nộp lại bài khác cho cuộc thi &quot;{selectedContestObj?.title}&quot;, vui lòng vào mục <strong>Bài dự thi của tôi</strong> và xóa bài đã nộp trước đó.
+                Mỗi cuộc thi đã đăng ký chỉ được phép nộp một bài dự thi cho &quot;{selectedContestObj?.title}&quot;. Bạn có thể chọn cuộc thi đã đăng ký khác ở danh sách phía trên để nộp bài mới, hoặc xem lại bài đã nộp tại mục <strong>Bài dự thi của tôi</strong>.
               </p>
             </div>
           </div>
@@ -1327,10 +1409,11 @@ export function SubmitEntryForm({ onSubmitSuccess }: SubmitEntryFormProps) {
                   {preCheckStatus === 'CHECKING'
                     ? 'AI Module đang kiểm tra điều kiện nộp bài...'
                     : preCheckStatus === 'PASSED'
-                      ? 'AI đã kiểm tra xong — Tác phẩm đủ điều kiện nộp!'
-                      : 'AI phát hiện vi phạm — Không thể nộp tác phẩm!'}
+                      ? 'AI đã kiểm tra xong — Đạt chuẩn, sẽ chuyển Ban tổ chức ở trạng thái Đã duyệt!'
+                      : 'Ảnh hoặc thông tin vi phạm quy tắc AI — Nút nộp tác phẩm đã tạm ẩn!'}
                 </h4>
               </div>
+
               {preCheckStatus !== 'CHECKING' && (
                 <button
                   type="button"
@@ -1341,6 +1424,26 @@ export function SubmitEntryForm({ onSubmitSuccess }: SubmitEntryFormProps) {
                 </button>
               )}
             </div>
+
+            {preCheckStatus !== 'CHECKING' && suggestedTags.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2 rounded-lg border border-blue-200 bg-white/90 px-3 py-2 text-xs">
+                <span className="font-semibold text-blue-900">Thể loại AI gợi ý (bấm để chọn):</span>
+                {suggestedTags.map((tag) => (
+                  <button
+                    key={tag}
+                    type="button"
+                    onClick={() => setCategory(tag)}
+                    className={`rounded-full px-2.5 py-0.5 text-xs font-semibold transition cursor-pointer ${
+                      category === tag
+                        ? 'bg-blue-600 text-white'
+                        : 'bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100'
+                    }`}
+                  >
+                    #{tag}
+                  </button>
+                ))}
+              </div>
+            )}
 
             {preCheckStatus !== 'CHECKING' && (
               <ul className="space-y-2">
@@ -1386,15 +1489,15 @@ export function SubmitEntryForm({ onSubmitSuccess }: SubmitEntryFormProps) {
             </p>
           ) : hasAlreadySubmitted ? (
             <p className="text-xs font-semibold text-amber-700 flex items-center gap-1.5">
-              <AlertCircle className="w-4 h-4 shrink-0" /> Bạn đã nộp bài cho cuộc thi này — hãy xóa bài cũ ở mục Bài dự thi của tôi nếu muốn nộp lại.
+              <AlertCircle className="w-4 h-4 shrink-0" /> Bạn đã nộp bài cho cuộc thi này — vui lòng chọn cuộc thi khác để nộp mới.
             </p>
           ) : preCheckStatus === 'FAILED' ? (
             <p className="text-xs font-semibold text-rose-600 flex items-center gap-1.5">
-              <AlertCircle className="w-4 h-4 shrink-0" /> AI phát hiện vi phạm nên nút nộp tác phẩm đã bị ẩn. Vui lòng chọn ảnh khác hoặc bổ sung thông tin rồi bấm &quot;Kiểm tra lại&quot;.
+              <AlertCircle className="w-4 h-4 shrink-0" /> AI phát hiện lỗi quy tắc (trùng lặp, ảnh AI hoặc sai thông số) — nút nộp tác phẩm đã bị ẩn. Vui lòng tải ảnh mới hợp lệ hoặc sửa thông tin rồi bấm &quot;Kiểm tra lại&quot;.
             </p>
           ) : preCheckStatus === 'PASSED' ? (
             <p className="text-xs font-semibold text-emerald-700 flex items-center gap-1.5">
-              <CheckCircle2 className="w-4 h-4 shrink-0" /> Điều kiện đã được AI kiểm tra đạt — bấm nút bên phải để hoàn tất nộp tác phẩm.
+              <CheckCircle2 className="w-4 h-4 shrink-0" /> AI quét hợp lệ — bấm nút bên phải để gửi bài tới Ban tổ chức với trạng thái Đã duyệt.
             </p>
           ) : (
             <p className="text-xs text-slate-500">
@@ -1407,10 +1510,12 @@ export function SubmitEntryForm({ onSubmitSuccess }: SubmitEntryFormProps) {
               type="submit"
               disabled={isSubmitting || isDeadlinePassed || hasAlreadySubmitted}
               title="Xác nhận nộp tác phẩm"
-              className="px-6 py-2.5 font-semibold text-xs rounded-lg shadow-xs transition flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer active:scale-95 disabled:opacity-60 disabled:cursor-not-allowed"
+              className="px-6 py-2.5 font-semibold text-xs rounded-lg shadow-xs transition flex items-center gap-2 text-white cursor-pointer active:scale-95 disabled:opacity-60 disabled:cursor-not-allowed bg-emerald-600 hover:bg-emerald-700"
             >
               <CheckCircle2 className="w-4 h-4" />
-              <span>{isSubmitting ? 'Đang nộp tác phẩm...' : 'Xác Nhận Nộp Tác Phẩm'}</span>
+              <span>
+                {isSubmitting ? 'Đang nộp tác phẩm...' : 'Xác Nhận Nộp Tác Phẩm'}
+              </span>
             </button>
           ) : (
             <button
