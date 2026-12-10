@@ -92,6 +92,7 @@ function renderView(
         <SubmissionDetailPage
           submissionId={route?.id ?? ""}
           onBack={() => onNavigate({ view: route?.backTo ?? "SUBMISSIONS" })}
+          onViewContest={(contestId) => onNavigate({ view: "CONTEST_DETAIL", id: contestId })}
         />
       );
     default:

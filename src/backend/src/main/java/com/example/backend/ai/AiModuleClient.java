@@ -3,10 +3,13 @@ package com.example.backend.ai;
 import java.time.Duration;
 
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.ByteArrayResource;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestClient;
 
 @Component
@@ -66,8 +69,12 @@ public class AiModuleClient {
         return response;
     }
 
+    public boolean isConfigured() {
+        return restClient != null && !serviceToken.isBlank();
+    }
+
     public AiModuleResponse analyze(AiModuleRequest request) {
-        if (restClient == null || serviceToken.isBlank()) {
+        if (!isConfigured()) {
             throw new IllegalStateException("AI module chưa được cấu hình");
         }
         AiModuleResponse response = restClient.post()
@@ -75,6 +82,34 @@ public class AiModuleClient {
                 .contentType(MediaType.APPLICATION_JSON)
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + serviceToken)
                 .body(request)
+                .retrieve()
+                .body(AiModuleResponse.class);
+        if (response == null || response.aiFlags() == null) {
+            throw new IllegalStateException("AI module trả về kết quả không đầy đủ");
+        }
+        return response;
+    }
+
+    /** Gửi byte ảnh trực tiếp lên /analyze-file để kiểm tra Deepfake ViT & gợi ý tag CLIP khi chạy local. */
+    public AiModuleResponse analyzeBytes(String submissionId, byte[] imageBytes, String filename) {
+        if (!isConfigured()) {
+            throw new IllegalStateException("AI module chưa được cấu hình");
+        }
+        String safeName = (filename == null || filename.isBlank()) ? "film-scan.jpg" : filename;
+        ByteArrayResource fileResource = new ByteArrayResource(imageBytes) {
+            @Override
+            public String getFilename() {
+                return safeName;
+            }
+        };
+        MultiValueMap<String, Object> body = new LinkedMultiValueMap<>();
+        body.add("submissionId", submissionId == null ? "precheck" : submissionId);
+        body.add("file", fileResource);
+        AiModuleResponse response = restClient.post()
+                .uri("/analyze-file")
+                .contentType(MediaType.MULTIPART_FORM_DATA)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + serviceToken)
+                .body(body)
                 .retrieve()
                 .body(AiModuleResponse.class);
         if (response == null || response.aiFlags() == null) {

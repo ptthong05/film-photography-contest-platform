@@ -27,15 +27,18 @@ import {
 import type { ParticipantContest } from '../../../services/unifiedContestService';
 // === [TV2 - BẮT ĐẦU PHẦN THÊM MỚI] Nhập dịch vụ vòng thi thật từ máy chủ ===
 import { roundService, type RoundItem } from '../../../services/roundService';
+import type { RegistrationStatus } from '../../../services/registrationService';
 import { formatDate } from '../../../utils/formatDate';
 // === [TV2 - KẾT THÚC PHẦN THÊM MỚI] ===
 
 interface ParticipantContestDetailPageProps {
   contest: ParticipantContest;
   isRegistered: boolean;
+  registrationStatus?: RegistrationStatus;
+  hasSubmitted?: boolean;
   onToggleRegister: () => void;
   onBack: () => void;
-  onNavigateSubmit?: () => void;
+  onNavigateSubmit?: (contestId?: string) => void;
 }
 
 type DetailTab = 'overview' | 'timeline' | 'prizes' | 'judges';
@@ -52,10 +55,14 @@ const formatter = new Intl.NumberFormat('vi-VN');
 export function ParticipantContestDetailPage({
   contest,
   isRegistered,
+  registrationStatus,
+  hasSubmitted = false,
   onToggleRegister,
   onBack,
   onNavigateSubmit,
 }: ParticipantContestDetailPageProps) {
+  const isApprovedRegistration = isRegistered && registrationStatus === 'APPROVED';
+  const isRejectedRegistration = registrationStatus === 'REJECTED';
   const [activeTab, setActiveTab] = useState<DetailTab>('overview');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   // === [TV2 - BẮT ĐẦU PHẦN THÊM MỚI] Lưu danh sách vòng thi thật từ MySQL ===
@@ -310,17 +317,6 @@ export function ParticipantContestDetailPage({
             <span>Chia sẻ</span>
           </button>
 
-          {isRegistered && onNavigateSubmit && (
-            <button
-              type="button"
-              onClick={onNavigateSubmit}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white shadow-sm hover:bg-emerald-700 transition active:scale-95 cursor-pointer"
-            >
-              <Camera size={14} />
-              <span>Nộp ảnh dự thi</span>
-            </button>
-          )}
-
           {contest.rawStatus === 'UPCOMING' || contest.status === 'Sắp diễn ra' ? (
             <button
               type="button"
@@ -339,20 +335,50 @@ export function ParticipantContestDetailPage({
             >
               <span>Đã kết thúc</span>
             </button>
+          ) : isRejectedRegistration ? (
+            <button
+              type="button"
+              disabled
+              className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-bold text-rose-600 cursor-not-allowed"
+            >
+              <X size={14} />
+              <span>Đã từ chối</span>
+            </button>
+          ) : isApprovedRegistration ? (
+            hasSubmitted ? (
+              <button
+                type="button"
+                disabled
+                title="Bạn đã nộp tác phẩm cho cuộc thi này"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-200 px-3.5 py-2 text-xs font-bold text-slate-500 cursor-not-allowed opacity-80"
+              >
+                <Check size={14} />
+                <span>Đã nộp tác phẩm</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => onNavigateSubmit?.(contest.id)}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white shadow-sm hover:bg-emerald-700 transition active:scale-95 cursor-pointer"
+              >
+                <Camera size={14} />
+                <span>Nộp bài dự thi</span>
+              </button>
+            )
           ) : (
             <button
               type="button"
               onClick={onToggleRegister}
               className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition active:scale-95 cursor-pointer shadow-sm ${
                 isRegistered
-                  ? 'border border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200'
+                  ? 'border border-amber-300 bg-amber-50 text-amber-800 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200'
                   : 'bg-blue-600 text-white hover:bg-blue-700'
               }`}
             >
               {isRegistered ? (
                 <>
                   <Check size={14} />
-                  <span>Đã đăng ký (Hủy)</span>
+                  <span>Chờ duyệt (Hủy)</span>
                 </>
               ) : (
                 <>
@@ -826,35 +852,54 @@ export function ParticipantContestDetailPage({
               Lên đầu trang ↑
             </button>
 
-            {isRegistered && onNavigateSubmit && (
+            {isRejectedRegistration ? (
               <button
                 type="button"
-                onClick={onNavigateSubmit}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-emerald-700 transition active:scale-95 cursor-pointer"
+                disabled
+                className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-4 py-2 text-xs font-bold text-rose-600 cursor-not-allowed"
               >
-                <Camera size={14} /> Nộp bài dự thi ngay
+                <X size={14} /> Đã từ chối
+              </button>
+            ) : isApprovedRegistration ? (
+              hasSubmitted ? (
+                <button
+                  type="button"
+                  disabled
+                  title="Bạn đã nộp tác phẩm cho cuộc thi này"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-200 px-4 py-2 text-xs font-bold text-slate-500 cursor-not-allowed opacity-80"
+                >
+                  <Check size={14} /> Đã nộp tác phẩm
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => onNavigateSubmit?.(contest.id)}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-emerald-700 transition active:scale-95 cursor-pointer"
+                >
+                  <Camera size={14} /> Nộp bài dự thi
+                </button>
+              )
+            ) : (
+              <button
+                type="button"
+                onClick={onToggleRegister}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-bold transition active:scale-95 cursor-pointer shadow-sm ${
+                  isRegistered
+                    ? 'border border-amber-300 bg-amber-50 text-amber-800 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200'
+                    : 'bg-blue-600 text-white hover:bg-blue-700'
+                }`}
+              >
+                {isRegistered ? (
+                  <>
+                    <Check size={14} /> Chờ duyệt (Bấm để hủy)
+                  </>
+                ) : (
+                  <>
+                    <Trophy size={14} /> Đăng ký tham gia
+                  </>
+                )}
               </button>
             )}
-
-            <button
-              type="button"
-              onClick={onToggleRegister}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-bold transition active:scale-95 cursor-pointer shadow-sm ${
-                isRegistered
-                  ? 'border border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200'
-                  : 'bg-blue-600 text-white hover:bg-blue-700'
-              }`}
-            >
-              {isRegistered ? (
-                <>
-                  <Check size={14} /> Đã đăng ký (Bấm để hủy)
-                </>
-              ) : (
-                <>
-                  <Trophy size={14} /> Đăng ký tham gia
-                </>
-              )}
-            </button>
           </div>
         </div>
       </div>

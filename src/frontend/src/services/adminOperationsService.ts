@@ -66,6 +66,9 @@ const ACTION_LABELS: Record<string, string> = {
   SYSTEM_SETTINGS_UPDATED: 'Cập nhật cấu hình hệ thống',
   CONTEST_RESULTS_PUBLISHED: 'Công bố kết quả cuộc thi',
   ADMIN_MESSAGE_SENT: 'Gửi thông báo hệ thống',
+  AI_CONFIG_UPDATED: 'Cập nhật cấu hình AI',
+  AI_MODULE_CONNECTED: 'Kết nối lại AI Module',
+  AI_MODULE_DISCONNECTED: 'Ngắt kết nối AI Module',
 };
 
 function getLogCategory(targetType: string, action: string): LogCategory {
@@ -173,6 +176,8 @@ export const adminOperationsService = {
   getStats: () => request<AdminStats>('/admin/stats'),
   getAiStats: () => request<AdminAiStats>('/admin/ai-stats'),
   getAiStatus: () => request<AdminAiStatus>('/admin/ai-status'),
+  disconnectAi: () => request<AdminAiStatus>('/admin/ai-status/disconnect', { method: 'POST' }),
+  connectAi: () => request<AdminAiStatus>('/admin/ai-status/connect', { method: 'POST' }),
   getSystemStatus: () => request<AdminSystemStatus>('/admin/system-status'),
   getAiAnalytics: (contestId?: string) =>
     request<AdminAiContestAnalytics[]>(

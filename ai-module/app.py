@@ -12,7 +12,7 @@ from urllib.parse import urlparse
 import httpx
 import numpy as np
 import onnxruntime as ort
-from fastapi import FastAPI, Header, HTTPException
+from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
 from PIL import Image, UnidentifiedImageError
 from pydantic import BaseModel, HttpUrl
 from starlette.concurrency import run_in_threadpool
@@ -115,6 +115,18 @@ def validate_image_url(url: HttpUrl) -> str:
     return str(url)
 
 
+def decode_image_bytes(data: bytes) -> Image.Image:
+    if len(data) > MAX_IMAGE_BYTES:
+        raise HTTPException(status_code=413, detail="Image is too large")
+    try:
+        with Image.open(io.BytesIO(data)) as image:
+            if image.width * image.height > MAX_IMAGE_PIXELS:
+                raise HTTPException(status_code=413, detail="Image dimensions are too large")
+            return image.convert("RGB")
+    except (UnidentifiedImageError, OSError) as error:
+        raise HTTPException(status_code=422, detail="Image could not be decoded") from error
+
+
 async def load_image(url: str) -> Image.Image:
     async with httpx.AsyncClient(timeout=15, follow_redirects=False) as client:
         async with client.stream("GET", url) as response:
@@ -127,13 +139,7 @@ async def load_image(url: str) -> Image.Image:
                 data.extend(chunk)
                 if len(data) > MAX_IMAGE_BYTES:
                     raise HTTPException(status_code=413, detail="Image is too large")
-    try:
-        with Image.open(io.BytesIO(data)) as image:
-            if image.width * image.height > MAX_IMAGE_PIXELS:
-                raise HTTPException(status_code=413, detail="Image dimensions are too large")
-            return image.convert("RGB")
-    except (UnidentifiedImageError, OSError) as error:
-        raise HTTPException(status_code=422, detail="Image could not be decoded") from error
+    return decode_image_bytes(bytes(data))
 
 
 def preprocess(image: Image.Image) -> np.ndarray:
@@ -162,14 +168,14 @@ def suggest_tags(image: Image.Image) -> list[str]:
     return tagger.suggest(image)
 
 
-@app.post("/analyze")
-async def analyze(request: AnalysisRequest, authorization: str | None = Header(default=None)):
+def verify_service_access(authorization: str | None) -> None:
     if not TOKEN or not authorization or not hmac.compare_digest(authorization, f"Bearer {TOKEN}"):
         raise HTTPException(status_code=401, detail="Invalid service token")
     if session is None:
         raise HTTPException(status_code=503, detail="Model is not ready")
-    image_url = validate_image_url(request.imageUrl)
-    image = await load_image(image_url)
+
+
+async def run_inference_response(submission_id: str, image: Image.Image) -> dict:
     tags: list[str] = []
     try:
         async with inference_slots:
@@ -178,12 +184,12 @@ async def analyze(request: AnalysisRequest, authorization: str | None = Header(d
                 tags = await run_in_threadpool(suggest_tags, image)
             except Exception:
                 # Keep the independent AI-generated-image signal if tag inference fails.
-                logger.exception("Tag suggestion failed for submission %s", request.submissionId)
+                logger.exception("Tag suggestion failed for submission %s", submission_id)
     except (KeyError, IndexError, ValueError, RuntimeError, ort.OrtError) as error:
         raise HTTPException(status_code=500, detail="Model inference failed") from error
     # No binary verdict: score is an investigation signal, not proof of AI generation.
     return {
-        "submissionId": request.submissionId,
+        "submissionId": submission_id,
         "aiFlags": {
             "isDuplicate": None,
             "duplicateOf": None,
@@ -196,3 +202,23 @@ async def analyze(request: AnalysisRequest, authorization: str | None = Header(d
         "tagModelName": TAG_MODEL_ID if tagger is not None else None,
         "tagModelVersion": tagger.model_revision if tagger is not None else None,
     }
+
+
+@app.post("/analyze")
+async def analyze(request: AnalysisRequest, authorization: str | None = Header(default=None)):
+    verify_service_access(authorization)
+    image_url = validate_image_url(request.imageUrl)
+    image = await load_image(image_url)
+    return await run_inference_response(request.submissionId, image)
+
+
+@app.post("/analyze-file")
+async def analyze_file(
+    file: UploadFile = File(...),
+    submissionId: str = Form(default="precheck"),
+    authorization: str | None = Header(default=None),
+):
+    verify_service_access(authorization)
+    raw = await file.read()
+    image = decode_image_bytes(raw)
+    return await run_inference_response(submissionId, image)

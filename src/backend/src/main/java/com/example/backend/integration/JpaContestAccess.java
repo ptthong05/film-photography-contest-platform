@@ -10,7 +10,10 @@ import com.example.backend.repository.ContestRepository;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Profile;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 import org.springframework.stereotype.Component;
 
 import java.time.Instant;
@@ -46,10 +49,19 @@ public class JpaContestAccess implements ContestAccess {
 
     private final ContestRepository contests;
     private final EntityManager entityManager;
+    private final boolean sharedOrganizerManagement;
 
     public JpaContestAccess(ContestRepository contests, EntityManager entityManager) {
         this.contests = contests;
         this.entityManager = entityManager;
+        this.sharedOrganizerManagement = false;
+    }
+
+    @Autowired
+    public JpaContestAccess(ContestRepository contests, EntityManager entityManager, Environment env) {
+        this.contests = contests;
+        this.entityManager = entityManager;
+        this.sharedOrganizerManagement = env != null && env.acceptsProfiles(Profiles.of("demo"));
     }
 
     @Override
@@ -89,7 +101,7 @@ public class JpaContestAccess implements ContestAccess {
 
     @Override
     public Set<String> managedContestIds(Actor actor) {
-        if (actor.role() == Role.ADMIN)
+        if (actor.role() == Role.ADMIN || (actor.role() == Role.ORGANIZER && sharedOrganizerManagement))
             return contests.findAll().stream()
                     .map(contest -> String.valueOf(contest.getId()))
                     .collect(Collectors.toSet());
@@ -124,8 +136,9 @@ public class JpaContestAccess implements ContestAccess {
     private void requireManager(Contest contest, Actor actor) {
         if (actor.role() == Role.ADMIN) return;
         if (actor.role() == Role.ORGANIZER
-                && contest.getCreatedById() != null
-                && contest.getCreatedById().equals(actor.id())) return;
+                && (sharedOrganizerManagement
+                        || (contest.getCreatedById() != null
+                                && contest.getCreatedById().equals(actor.id())))) return;
         throw new Tv3Exception(403, "Bạn không có quyền quản lý cuộc thi này");
     }
 

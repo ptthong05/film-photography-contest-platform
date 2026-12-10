@@ -23,5 +23,18 @@ services:
     depends_on:
       - mysql
 
+  ai-module:
+    build: ./ai-module
+    container_name: filmcontest-ai
+    restart: unless-stopped
+    environment:
+      AI_MODULE_SERVICE_TOKEN: ${AI_MODULE_SERVICE_TOKEN:-filmcontest-ai-local-token}
+      AI_TAG_SUGGESTIONS_ENABLED: "true"
+    ports:
+      - "8000:8000"
+    volumes:
+      - ai_models:/models
+
 volumes:
   mysql_data:
+  ai_models:

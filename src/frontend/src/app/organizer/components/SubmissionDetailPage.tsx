@@ -1,7 +1,7 @@
-import { SubmissionEvidence } from '../../../components/SubmissionEvidence';
 import { Tv3Image } from '../../../components/Tv3Image';
 import { tv3 } from '../../../services/tv3Service';
 import { useCallback } from "react";
+import { Trophy } from "lucide-react";
 import { StateMessage } from "../../../components/StateMessage";
 import { StatusBadge } from "../../../components/StatusBadge";
 import { useFetch } from "../../../hooks/useFetch";
@@ -11,7 +11,6 @@ import { formatDate } from "../../../utils/formatDate";
 import { SUBMISSION_STATUS } from "../../../utils/statusBadges";
 import { PageHeader } from "./PageHeader";
 import { ContestCover } from "./ContestCover";
-import { VerifySubmissionCard } from "./VerifySubmissionCard";
 
 const METADATA_FIELDS: { key: keyof FilmMetadata; label: string }[] = [
   { key: "filmStock", label: "Loại phim (Film stock)" },
@@ -30,11 +29,12 @@ const METADATA_FIELDS: { key: keyof FilmMetadata; label: string }[] = [
 interface SubmissionDetailPageProps {
   submissionId: string;
   onBack: () => void;
+  onViewContest?: (contestId: string) => void;
 }
 
-export function SubmissionDetailPage({ submissionId, onBack }: SubmissionDetailPageProps) {
-  // Ưu tiên lấy bài từ backend thật (GET /api/submissions/{id}) để thẻ Xác minh AI
-  // hiển thị đúng phân tích của bài; bài chỉ có ở dữ liệu local thì service tự fallback.
+export function SubmissionDetailPage({ submissionId, onBack, onViewContest }: SubmissionDetailPageProps) {
+  // Ưu tiên lấy bài từ backend thật (GET /api/submissions/{id});
+  // bài chỉ có ở dữ liệu local thì service tự fallback.
   const fetcher = useCallback(() => submissionService.getManagedSubmissionById(submissionId), [submissionId]);
   const { data: submission, isLoading, error } = useFetch(fetcher);
 
@@ -47,6 +47,19 @@ export function SubmissionDetailPage({ submissionId, onBack }: SubmissionDetailP
         title={submission?.title ?? "Chi tiết bài dự thi"}
         subtitle={submission ? `Mã bài dự thi: ${submission.code}` : undefined}
         onBack={onBack}
+        action={
+          submission?.contestId && onViewContest ? (
+            <button
+              type="button"
+              onClick={() => onViewContest(submission.contestId!)}
+              title={`Chuyển tới cuộc thi ${submission.contestName || ""}`.trim()}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100 transition cursor-pointer shadow-xs active:scale-95"
+            >
+              <Trophy size={14} aria-hidden="true" />
+              Xem cuộc thi
+            </button>
+          ) : undefined
+        }
       />
       {isLoading && <StateMessage message="Đang tải dữ liệu..." />}
       {error && <StateMessage message={error} isError />}
@@ -83,16 +96,12 @@ export function SubmissionDetailPage({ submissionId, onBack }: SubmissionDetailP
             </div>
           </div>
 
-          {assets.data && <>
-            <SubmissionEvidence key={submission.id} id={submission.id} manager pending={assets.data.status === 'PENDING'} />
-            {[...assets.data.negativeUrls, ...(assets.data.contactSheetUrl ? [assets.data.contactSheetUrl] : [])].map(path =>
-              <Tv3Image key={path} path={path} alt="Ảnh bằng chứng của bài" className="max-h-64 object-contain" />)}
-          </>}
-          <VerifySubmissionCard
-            submissionId={submission.id}
-            submissionTitle={submission.title}
-            submissionImageUrl={submission.imageUrl}
-          />
+          {assets.data && (
+            <>
+              {[...assets.data.negativeUrls, ...(assets.data.contactSheetUrl ? [assets.data.contactSheetUrl] : [])].map(path =>
+                <Tv3Image key={path} path={path} alt="Ảnh bằng chứng của bài" className="max-h-64 object-contain" />)}
+            </>
+          )}
 
           <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
             <h2 className="mb-4 text-lg font-bold text-[#0B356B]">Thông tin kỹ thuật ảnh phim</h2>

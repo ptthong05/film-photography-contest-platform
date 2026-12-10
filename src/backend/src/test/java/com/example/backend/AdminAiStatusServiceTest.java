@@ -1,6 +1,8 @@
 package com.example.backend;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -14,6 +16,7 @@ import com.example.backend.ai.AiModuleClient;
 import com.example.backend.ai.AiModuleHealthResponse;
 import com.example.backend.dto.AdminAiStatusResponse;
 import com.example.backend.service.AdminAiStatusService;
+import com.example.backend.service.AiConfigService;
 
 @ExtendWith(MockitoExtension.class)
 class AdminAiStatusServiceTest {
@@ -68,5 +71,31 @@ class AdminAiStatusServiceTest {
 
         assertThat(response.status()).isEqualTo("DOWN");
         assertThat(response.reason()).isEqualTo("AI module chưa được cấu hình");
+    }
+
+    @Test
+    void reportsDownWithoutCallingClientWhenDisconnectedByAdmin() {
+        AiConfigService configService = mock(AiConfigService.class);
+        when(configService.isModuleConnectionEnabled()).thenReturn(false);
+        AdminAiStatusService managed = new AdminAiStatusService(client, configService);
+
+        AdminAiStatusResponse response = managed.checkStatus();
+
+        assertThat(response.status()).isEqualTo("DOWN");
+        assertThat(response.reason()).contains("ngắt kết nối");
+        verifyNoInteractions(client);
+    }
+
+    @Test
+    void reconnectReEnablesConnectionAndChecksHealth() {
+        AiConfigService configService = mock(AiConfigService.class);
+        when(configService.isModuleConnectionEnabled()).thenReturn(true);
+        when(client.health()).thenReturn(new AiModuleHealthResponse("ok", "vit-deepfake", "clip-zero-shot"));
+        AdminAiStatusService managed = new AdminAiStatusService(client, configService);
+
+        AdminAiStatusResponse response = managed.connect("admin-1");
+
+        assertThat(response.status()).isEqualTo("UP");
+        assertThat(response.model()).isEqualTo("vit-deepfake");
     }
 }

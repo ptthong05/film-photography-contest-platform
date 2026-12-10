@@ -1,10 +1,16 @@
 import { useEffect, useState } from 'react';
 import { registrationService, type RegistrationItem } from '../../../services/registrationService';
 
-export function ContestRegistrationPanel({ contestId }: { contestId: string }) {
+export function ContestRegistrationPanel({
+  contestId,
+}: {
+  contestId: string;
+  createdById?: string | null;
+}) {
   const [items, setItems] = useState<RegistrationItem[]>([]);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+
   useEffect(() => {
     let active = true;
     registrationService.getRegistrationsByContest(contestId)

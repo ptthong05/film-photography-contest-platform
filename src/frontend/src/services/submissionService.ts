@@ -269,11 +269,15 @@ export interface SubmissionPrecheckItem {
 
 export interface SubmissionPrecheckResult {
   passed: boolean;
+  flagged?: boolean;
+  autoApproveWhenClean?: boolean;
   duplicateDetected: boolean;
   similarityScore: number | null;
   matchedSubmissionId: string | null;
   matchedSubmissionTitle: string | null;
   matchedContestTitle: string | null;
+  flagReasons?: string[];
+  suggestedTags?: string[];
   checks: SubmissionPrecheckItem[];
 }
 

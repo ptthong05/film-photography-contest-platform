@@ -1,13 +1,14 @@
 import type { ReactNode } from 'react';
-import { ToggleRight } from 'lucide-react';
 
-// Các giá trị chỉ phục vụ thao tác giao diện; chưa cấu hình một mô hình AI thực tế.
-export type AiTab = 'general' | 'duplicates' | 'generated' | 'categorization' | 'reports';
+export type AiTab = 'general' | 'duplicates' | 'generated' | 'categorization';
 export type AiFeatureKey =
   | 'duplicateDetection'
   | 'generatedDetection'
+  | 'exifDigitalCheck'
+  | 'metadataConsistencyCheck'
   | 'automaticClassification'
   | 'keywordSuggestion'
+  | 'autoApproveWhenClean'
   | 'analytics'
   | 'automaticReports';
 export type AiThresholdKey = 'duplicateSimilarity' | 'generatedConfidence' | 'maximumTags';
@@ -21,37 +22,40 @@ export const DEFAULT_AI_SETTINGS: AiSettings = {
   features: {
     duplicateDetection: true,
     generatedDetection: true,
+    exifDigitalCheck: true,
+    metadataConsistencyCheck: true,
     automaticClassification: true,
     keywordSuggestion: true,
+    autoApproveWhenClean: true,
     analytics: true,
     automaticReports: true,
   },
-  thresholds: { duplicateSimilarity: 85, generatedConfidence: 70, maximumTags: 10 },
+  thresholds: { duplicateSimilarity: 90, generatedConfidence: 70, maximumTags: 5 },
 };
 
 export const AI_TABS: { id: AiTab; label: string }[] = [
   { id: 'general', label: 'Thiết lập chung' },
   { id: 'duplicates', label: 'Phát hiện trùng lặp' },
-  { id: 'generated', label: 'Phát hiện ảnh AI' },
-  { id: 'categorization', label: 'Phân loại tự động' },
-  { id: 'reports', label: 'Báo cáo & Thống kê' },
+  { id: 'generated', label: 'Phát hiện ảnh AI & EXIF' },
+  { id: 'categorization', label: 'Phân loại & Gợi ý tag' },
 ];
 
 const FEATURE_ITEMS: { key: AiFeatureKey; label: string }[] = [
-  { key: 'duplicateDetection', label: 'Phát hiện ảnh trùng lặp' },
-  { key: 'generatedDetection', label: 'Phát hiện ảnh tạo bởi AI' },
+  { key: 'duplicateDetection', label: 'Phát hiện ảnh trùng lặp (Perceptual Hash)' },
+  { key: 'generatedDetection', label: 'Phát hiện ảnh tạo bởi AI (Deepfake ViT)' },
+  { key: 'exifDigitalCheck', label: 'Quét EXIF phát hiện máy ảnh số & phần mềm chỉnh sửa' },
+  { key: 'metadataConsistencyCheck', label: 'Đối chiếu chéo 10 trường Metadata & Cuộn phim' },
+  { key: 'autoApproveWhenClean', label: 'Tự động chuyển Ban tổ chức trạng thái Đã duyệt khi AI quét đạt chuẩn' },
   { key: 'automaticClassification', label: 'Tự động phân loại ảnh' },
-  { key: 'keywordSuggestion', label: 'Gợi ý thẻ từ khóa' },
-  { key: 'analytics', label: 'Phân tích và thống kê' },
-  { key: 'automaticReports', label: 'Tạo báo cáo tự động' },
+  { key: 'keywordSuggestion', label: 'Gợi ý thẻ thể loại cho thí sinh (CLIP)' },
 ];
 
 const THRESHOLD_ITEMS: {
   key: AiThresholdKey; label: string; min: number; max: number; suffix: string;
 }[] = [
-  { key: 'duplicateSimilarity', label: 'Ngưỡng độ tương đồng', min: 0, max: 100, suffix: '%' },
-  { key: 'generatedConfidence', label: 'Ngưỡng phát hiện ảnh AI', min: 0, max: 100, suffix: '%' },
-  { key: 'maximumTags', label: 'Số thẻ tối đa tự động gán', min: 1, max: 20, suffix: ' thẻ' },
+  { key: 'duplicateSimilarity', label: 'Ngưỡng độ tương đồng cắm cờ trùng lặp', min: 50, max: 100, suffix: '%' },
+  { key: 'generatedConfidence', label: 'Ngưỡng nghi ngờ ảnh do AI tạo', min: 50, max: 100, suffix: '%' },
+  { key: 'maximumTags', label: 'Số thẻ gợi ý tối đa', min: 1, max: 20, suffix: ' thẻ' },
 ];
 
 interface AiSettingsControlsProps {
@@ -72,22 +76,20 @@ function Panel({ title, children }: { title: string; children: ReactNode }) {
 
 export function AiSettingsControls({ tab, settings, onToggle, onThresholdChange }: AiSettingsControlsProps) {
   const features = tab === 'general' ? FEATURE_ITEMS : FEATURE_ITEMS.filter(({ key }) => {
-    if (tab === 'duplicates') return key === 'duplicateDetection';
-    if (tab === 'generated') return key === 'generatedDetection';
-    if (tab === 'categorization') return key === 'automaticClassification' || key === 'keywordSuggestion';
-    return key === 'analytics' || key === 'automaticReports';
+    if (tab === 'duplicates') return key === 'duplicateDetection' || key === 'autoApproveWhenClean';
+    if (tab === 'generated') return key === 'generatedDetection' || key === 'exifDigitalCheck' || key === 'metadataConsistencyCheck';
+    return key === 'automaticClassification' || key === 'keywordSuggestion';
   });
   const thresholds = tab === 'general' ? THRESHOLD_ITEMS : THRESHOLD_ITEMS.filter(({ key }) => {
     if (tab === 'duplicates') return key === 'duplicateSimilarity';
     if (tab === 'generated') return key === 'generatedConfidence';
-    if (tab === 'categorization') return key === 'maximumTags';
-    return false;
+    return key === 'maximumTags';
   });
 
   return (
     <div className="grid gap-4 lg:grid-cols-2">
       {thresholds.length > 0 && (
-        <Panel title="Ngưỡng và thiết lập">
+        <Panel title="Ngưỡng kiểm duyệt AI">
           <div className="space-y-5">
             {thresholds.map(({ key, label, min, max, suffix }) => (
               <div key={key}>
@@ -106,11 +108,11 @@ export function AiSettingsControls({ tab, settings, onToggle, onThresholdChange 
             ))}
           </div>
           <p className="mt-4 text-xs leading-relaxed text-slate-500">
-            Các giá trị là tham số minh họa từ giao diện, chưa phải ngưỡng đã được kiểm chứng của AI.
+            Ngưỡng này được lưu trực tiếp trong cơ sở dữ liệu và áp dụng ngay khi thí sinh kiểm tra & nộp bài dự thi.
           </p>
         </Panel>
       )}
-      <Panel title="Tính năng AI">
+      <Panel title="Tính năng kiểm duyệt & AI">
         <div className="space-y-2">
           {features.map(({ key, label }) => {
             const isEnabled = settings.features[key];
@@ -130,12 +132,6 @@ export function AiSettingsControls({ tab, settings, onToggle, onThresholdChange 
             );
           })}
         </div>
-        {tab === 'reports' && (
-          <p className="mt-4 flex items-start gap-2 text-xs text-slate-500">
-            <ToggleRight size={16} className="shrink-0" aria-hidden="true" />
-            Cấu hình này chưa tự động sinh báo cáo khi chưa tích hợp dịch vụ xử lý.
-          </p>
-        )}
       </Panel>
     </div>
   );
