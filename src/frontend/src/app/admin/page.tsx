@@ -1,15 +1,17 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AdminLayout } from './components/AdminLayout';
 import type { AdminView } from './components/AdminSidebar';
 import { DashboardView } from './views/DashboardView';
 import { UsersView } from './views/UsersView';
-import { ContestsView, DEMO_CONTESTS } from './views/ContestsView';
+import { ContestsView } from './views/ContestsView';
 import { SubmissionsView } from './views/SubmissionsView';
 import { ArchiveView } from './views/ArchiveView';
 import { AiSettingsView } from './views/AiSettingsView';
 import { SettingsView } from './views/SettingsView';
 import { LogsView } from './views/LogsView';
 import { ProfileView, readAdminDemoProfile } from './views/ProfileView';
+import { contestService } from '../../services/contestService';
+import type { Contest } from '../../types/contest';
 
 const ADMIN_VIEW_KEY = 'admin_active_view';
 const ADMIN_CONTEST_ID_KEY = 'admin_selected_contest_id';
@@ -34,11 +36,24 @@ export default function AdminPage() {
     return null;
   });
 
-  const selectedContest = useMemo(() => {
+  const [selectedContest, setSelectedContest] = useState<Contest | null>(null);
+
+  useEffect(() => {
+    let active = true;
     if (activeView === 'contests' && selectedContestId) {
-      return DEMO_CONTESTS.find((c) => c.id === selectedContestId) ?? null;
+      contestService.getContestById(selectedContestId)
+        .then((c) => {
+          if (active) setSelectedContest(c);
+        })
+        .catch(() => {
+          if (active) setSelectedContest(null);
+        });
+    } else {
+      setSelectedContest(null);
     }
-    return null;
+    return () => {
+      active = false;
+    };
   }, [activeView, selectedContestId]);
 
   const handleNavigate = (view: AdminView) => {

@@ -15,15 +15,54 @@ import {
   Trash2
 } from 'lucide-react';
 import {
-  getUnifiedParticipantContests,
+  toParticipantContest,
   type ParticipantContest,
 } from '../../../services/unifiedContestService';
+import { authService } from '../../../services/authService';
+import { contestService } from '../../../services/contestService';
+import { submissionService } from '../../../services/submissionService';
+import { API_BASE_URL } from '../../../services/apiConfig';
+import type { AiAnalysisResult } from '../../../types/aiAnalysis';
+import { participantStorageKey } from '../../../utils/participantStorage';
 import { ParticipantContestDetailPage } from './ParticipantContestDetailPage';
 
 export type ContestItem = ParticipantContest;
 
 interface StoredDashboardEntryItem {
+  id?: string;
+  title?: string;
+  contestTitle?: string;
+  photoUrl?: string;
+  imageUrl?: string;
+  submittedAt?: string;
   status?: string;
+}
+
+interface DashboardEntryPreview {
+  id: string;
+  title: string;
+  contestTitle?: string;
+  photoUrl: string;
+  submittedAt?: string;
+  statusLabel: 'Đang chờ duyệt' | 'Đã duyệt' | 'Từ chối' | 'Đã chấm';
+  isFromApi: boolean;
+}
+
+const FALLBACK_PREVIEW_IMAGE = 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&q=80';
+
+function resolveDashboardImage(url?: string | null): string {
+  if (!url) return FALLBACK_PREVIEW_IMAGE;
+  if (url.startsWith('/api/')) {
+    return `${API_BASE_URL.replace(/\/api\/?$/, '')}${url}`;
+  }
+  return url;
+}
+
+function normalizeDashboardStatus(status?: string): DashboardEntryPreview['statusLabel'] {
+  if (status === 'VERIFIED' || status === 'Đã duyệt') return 'Đã duyệt';
+  if (status === 'REJECTED' || status === 'Từ chối') return 'Từ chối';
+  if (status === 'Đã chấm') return 'Đã chấm';
+  return 'Đang chờ duyệt';
 }
 
 export interface DashboardTabProps {
@@ -34,10 +73,12 @@ export interface DashboardTabProps {
 }
 
 export function DashboardTab({ registeredCount = 0, registeredIds = [], onNavigate, onToggleRegister }: DashboardTabProps) {
-  const [userName, setUserName] = useState('Hồ Thanh Bình');
-  const [totalEntriesCount, setTotalEntriesCount] = useState(2);
+  const [userName, setUserName] = useState(() => authService.getCurrentUser()?.fullName || 'Thí sinh');
+  const [totalEntriesCount, setTotalEntriesCount] = useState(0);
   const [pendingEntriesCount, setPendingEntriesCount] = useState(0);
-  const [contests, setContests] = useState<ParticipantContest[]>(() => getUnifiedParticipantContests());
+  const [recentEntries, setRecentEntries] = useState<DashboardEntryPreview[]>([]);
+  const [latestAiAnalysis, setLatestAiAnalysis] = useState<AiAnalysisResult | null>(null);
+  const [contests, setContests] = useState<ParticipantContest[]>([]);
   const [selectedContest, setSelectedContest] = useState<ParticipantContest | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
@@ -60,50 +101,122 @@ export function DashboardTab({ registeredCount = 0, registeredIds = [], onNaviga
   };
 
   useEffect(() => {
-    const updateDashboardData = () => {
+    let cancelled = false;
+
+    const readLocalScopedCounts = () => {
       try {
-        const savedName = localStorage.getItem('participant_user_name');
-        if (savedName) {
-          setUserName(savedName);
-        } else {
-          const savedProfile = localStorage.getItem('participant_profile');
-          if (savedProfile) {
-            const parsed = JSON.parse(savedProfile);
-            if (parsed.name) setUserName(parsed.name);
-          }
-        }
-
-        const savedCount = localStorage.getItem('participant_total_entries_count');
-        if (savedCount) {
-          setTotalEntriesCount(parseInt(savedCount, 10));
-        }
-
-        const savedEntries = localStorage.getItem('participant_entries');
+        const savedEntries = localStorage.getItem(participantStorageKey('participant_entries'));
         if (savedEntries) {
           const parsedEntries: StoredDashboardEntryItem[] = JSON.parse(savedEntries);
           if (Array.isArray(parsedEntries)) {
-            setTotalEntriesCount(parsedEntries.length);
-            const pendingCount = parsedEntries.filter((item: StoredDashboardEntryItem) => item.status === 'Đang chờ duyệt').length;
-            setPendingEntriesCount(pendingCount);
+            if (!cancelled) {
+              setTotalEntriesCount(parsedEntries.length);
+              const mapped: DashboardEntryPreview[] = parsedEntries.map((item, idx) => ({
+                id: item.id || `local-${idx}`,
+                title: item.title || 'Bài dự thi',
+                contestTitle: item.contestTitle,
+                photoUrl: resolveDashboardImage(item.photoUrl || item.imageUrl),
+                submittedAt: item.submittedAt,
+                statusLabel: normalizeDashboardStatus(item.status),
+                isFromApi: false,
+              }));
+              setRecentEntries(mapped);
+              setLatestAiAnalysis(null);
+              const pendingCount = mapped.filter((item) => item.statusLabel === 'Đang chờ duyệt').length;
+              setPendingEntriesCount(pendingCount);
+            }
+            return;
           }
         }
-
-        // Tự động đồng bộ số lượng và danh sách cuộc thi thống nhất
-        setContests(getUnifiedParticipantContests());
-      } catch (e) {
-        console.error(e);
+        const savedCount = localStorage.getItem(participantStorageKey('participant_total_entries_count'));
+        if (!cancelled) {
+          setTotalEntriesCount(savedCount ? Math.max(0, parseInt(savedCount, 10) || 0) : 0);
+          setPendingEntriesCount(0);
+          setRecentEntries([]);
+          setLatestAiAnalysis(null);
+        }
+      } catch {
+        if (!cancelled) {
+          setTotalEntriesCount(0);
+          setPendingEntriesCount(0);
+          setRecentEntries([]);
+          setLatestAiAnalysis(null);
+        }
       }
     };
 
-    updateDashboardData();
-    window.addEventListener('userNameChanged', updateDashboardData);
-    window.addEventListener('storage', updateDashboardData);
-    window.addEventListener('filmcontest:contests-updated', updateDashboardData);
+    const updateDashboardData = async () => {
+      try {
+        const currentUser = authService.getCurrentUser();
+        const savedName = localStorage.getItem(participantStorageKey('participant_user_name'));
+        const savedProfile = localStorage.getItem(participantStorageKey('participant_profile'));
+        const parsedProfile = savedProfile ? (JSON.parse(savedProfile) as { name?: string }) : null;
+        if (!cancelled) {
+          setUserName(currentUser?.fullName || savedName || parsedProfile?.name || 'Thí sinh');
+        }
+        try {
+          const apiContests = await contestService.getContests();
+          if (!cancelled) {
+            setContests(apiContests.map(toParticipantContest));
+          }
+        } catch {
+          if (!cancelled) setContests([]);
+        }
+
+        if (authService.getToken()) {
+          try {
+            const apiList = await submissionService.getMySubmissionsRaw();
+            const mapped: DashboardEntryPreview[] = apiList.map((item) => ({
+              id: item.id,
+              title: item.title,
+              contestTitle: item.contestTitle || undefined,
+              photoUrl: resolveDashboardImage(item.imageUrls?.[0] || item.thumbnailUrls?.[0]),
+              submittedAt: item.submittedAt ? item.submittedAt.slice(0, 10) : undefined,
+              statusLabel: normalizeDashboardStatus(item.status),
+              isFromApi: true,
+            }));
+            if (!cancelled) {
+              setTotalEntriesCount(mapped.length);
+              setPendingEntriesCount(mapped.filter((item) => item.statusLabel === 'Đang chờ duyệt').length);
+              setRecentEntries(mapped);
+            }
+            if (mapped.length > 0) {
+              const analysis = await submissionService.getAiAnalysis(mapped[0].id).catch(() => null);
+              if (!cancelled) setLatestAiAnalysis(analysis);
+            } else if (!cancelled) {
+              setLatestAiAnalysis(null);
+            }
+            return;
+          } catch {
+            // Fallback về storage theo userId nếu backend TV3 chưa bật
+          }
+        }
+
+        readLocalScopedCounts();
+      } catch {
+        readLocalScopedCounts();
+      }
+    };
+
+    void updateDashboardData();
+    const onSync = () => {
+      void updateDashboardData();
+    };
+    window.addEventListener('authChanged', onSync);
+    window.addEventListener('userNameChanged', onSync);
+    window.addEventListener('entrySubmitted', onSync);
+    window.addEventListener('filmcontest:submissions-updated', onSync);
+    window.addEventListener('storage', onSync);
+    window.addEventListener('filmcontest:contests-updated', onSync);
 
     return () => {
-      window.removeEventListener('userNameChanged', updateDashboardData);
-      window.removeEventListener('storage', updateDashboardData);
-      window.removeEventListener('filmcontest:contests-updated', updateDashboardData);
+      cancelled = true;
+      window.removeEventListener('authChanged', onSync);
+      window.removeEventListener('userNameChanged', onSync);
+      window.removeEventListener('entrySubmitted', onSync);
+      window.removeEventListener('filmcontest:submissions-updated', onSync);
+      window.removeEventListener('storage', onSync);
+      window.removeEventListener('filmcontest:contests-updated', onSync);
     };
   }, []);
 
@@ -211,7 +324,9 @@ export function DashboardTab({ registeredCount = 0, registeredIds = [], onNaviga
               <span className="text-2xl font-bold text-[#0B356B]">{pendingEntriesCount}</span>
               <span className="text-[10px] font-semibold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-full border border-amber-200">Bài chờ duyệt</span>
             </div>
-            <p className="text-[10px] font-semibold text-amber-600">🕒 Hệ thống AI đang quét</p>
+            <p className="text-[10px] font-semibold text-amber-600">
+              {pendingEntriesCount > 0 ? '🕒 Hệ thống AI đang quét' : '✔ Không có bài chờ duyệt'}
+            </p>
           </div>
           <div className="w-10 h-10 bg-amber-50 text-amber-600 rounded-lg flex items-center justify-center border border-amber-200 flex-shrink-0 group-hover:scale-105 transition">
             <Clock className="w-5 h-5" />
@@ -289,21 +404,45 @@ export function DashboardTab({ registeredCount = 0, registeredIds = [], onNaviga
         <div className="bg-white p-4 sm:p-5 rounded-xl border border-slate-200 shadow-xs space-y-3">
           <div className="flex justify-between items-center border-b border-slate-100 pb-2.5">
             <h3 className="font-bold text-slate-900 text-xs sm:text-sm">Trạng thái bài dự thi</h3>
-            <button onClick={() => onNavigate && onNavigate('my-entries')} className="text-xs font-semibold text-blue-600 hover:underline">Xem tất cả</button>
+            <button onClick={() => onNavigate && onNavigate('my-entries')} className="text-xs font-semibold text-blue-600 hover:underline cursor-pointer">Xem tất cả</button>
           </div>
-          <div className="flex items-center gap-3 p-2.5 bg-slate-50 rounded-xl border border-slate-100">
-            <img
-              src="https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&q=80"
-              alt="Mùa hè bên bờ biển"
-              className="w-11 h-11 rounded-lg object-cover"
-            />
-            <div className="space-y-0.5 min-w-0">
-              <h4 className="font-semibold text-xs text-slate-900 truncate">Mùa hè bên bờ biển</h4>
-              <span className="inline-block px-2 py-0.5 bg-amber-100 text-amber-800 font-semibold text-[10px] rounded-full">
-                ● Đang chờ duyệt
-              </span>
+          {recentEntries.length > 0 ? (
+            <div className="space-y-2">
+              {recentEntries.slice(0, 2).map((entry) => {
+                const badgeClass =
+                  entry.statusLabel === 'Đã duyệt' || entry.statusLabel === 'Đã chấm'
+                    ? 'bg-emerald-100 text-emerald-800'
+                    : entry.statusLabel === 'Từ chối'
+                      ? 'bg-rose-100 text-rose-800'
+                      : 'bg-amber-100 text-amber-800';
+                return (
+                  <div key={entry.id} className="flex items-center gap-3 p-2.5 bg-slate-50 rounded-xl border border-slate-100">
+                    <img
+                      src={entry.photoUrl}
+                      alt={entry.title}
+                      className="w-11 h-11 rounded-lg object-cover shrink-0"
+                    />
+                    <div className="space-y-0.5 min-w-0">
+                      <h4 className="font-semibold text-xs text-slate-900 truncate">{entry.title}</h4>
+                      <span className={`inline-block px-2 py-0.5 font-semibold text-[10px] rounded-full ${badgeClass}`}>
+                        ● {entry.statusLabel}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
-          </div>
+          ) : (
+            <div className="p-3 bg-slate-50 rounded-xl border border-dashed border-slate-200 text-center space-y-1.5">
+              <p className="text-xs font-medium text-slate-600">Bạn chưa có bài dự thi nào.</p>
+              <button
+                onClick={() => onNavigate && onNavigate('submit')}
+                className="text-[11px] font-semibold text-blue-600 hover:underline cursor-pointer"
+              >
+                Nộp bài ngay →
+              </button>
+            </div>
+          )}
         </div>
 
         <div className="bg-white p-4 sm:p-5 rounded-xl border border-slate-200 shadow-xs space-y-3">
@@ -311,16 +450,49 @@ export function DashboardTab({ registeredCount = 0, registeredIds = [], onNaviga
             <Sparkles className="w-3.5 h-3.5 text-purple-600" />
             <h3 className="font-bold text-slate-900 text-xs sm:text-sm">AI Module Kiểm Tra & Xác Thực</h3>
           </div>
-          <div className="space-y-2 text-xs font-medium">
-            <div className="flex justify-between items-center p-2 bg-slate-50 rounded-lg">
-              <span className="text-slate-600 text-xs">Duplicate check</span>
-              <span className="text-emerald-600 font-bold text-xs">✔ Hoàn tất (0.0%)</span>
+          {recentEntries.length === 0 ? (
+            <div className="p-3 bg-slate-50 rounded-xl border border-dashed border-slate-200 text-center">
+              <p className="text-xs text-slate-500">Chưa có bài nộp để AI kiểm tra trùng lặp và tính xác thực.</p>
             </div>
-            <div className="flex justify-between items-center p-2 bg-slate-50 rounded-lg">
-              <span className="text-slate-600 text-xs">AI-generated detection</span>
-              <span className="text-emerald-600 font-bold text-xs">✔ Hoàn tất</span>
+          ) : latestAiAnalysis ? (
+            <div className="space-y-2 text-xs font-medium">
+              <div className="flex justify-between items-center p-2 bg-slate-50 rounded-lg gap-2">
+                <span className="text-slate-600 text-xs">Duplicate check</span>
+                <span className={`font-bold text-xs ${latestAiAnalysis.possibleDuplicate ? 'text-rose-600' : 'text-emerald-600'}`}>
+                  {latestAiAnalysis.status === 'COMPLETED'
+                    ? latestAiAnalysis.possibleDuplicate
+                      ? `⚠ Nghi trùng (${((latestAiAnalysis.similarityScore ?? 0) * 100).toFixed(1)}%)`
+                      : `✔ Hợp lệ (${((latestAiAnalysis.similarityScore ?? 0) * 100).toFixed(1)}%)`
+                    : latestAiAnalysis.status === 'ERROR'
+                      ? '⚠ Chờ xác minh thủ công'
+                      : '⏳ Đang quét...'}
+                </span>
+              </div>
+              <div className="flex justify-between items-center p-2 bg-slate-50 rounded-lg gap-2">
+                <span className="text-slate-600 text-xs">AI-generated detection</span>
+                <span className={`font-bold text-xs ${latestAiAnalysis.aiGeneratedFlag ? 'text-rose-600' : 'text-emerald-600'}`}>
+                  {latestAiAnalysis.status === 'COMPLETED'
+                    ? latestAiAnalysis.aiGeneratedFlag
+                      ? '⚠ Cần đối chiếu âm bản'
+                      : '✔ Hoàn tất'
+                    : latestAiAnalysis.status === 'ERROR'
+                      ? '⚠ Chờ xác minh thủ công'
+                      : '⏳ Đang quét...'}
+                </span>
+              </div>
             </div>
-          </div>
+          ) : (
+            <div className="space-y-2 text-xs font-medium">
+              <div className="flex justify-between items-center p-2 bg-slate-50 rounded-lg">
+                <span className="text-slate-600 text-xs">Duplicate check</span>
+                <span className="text-slate-500 font-semibold text-xs">⏳ Chưa có dữ liệu AI</span>
+              </div>
+              <div className="flex justify-between items-center p-2 bg-slate-50 rounded-lg">
+                <span className="text-slate-600 text-xs">AI-generated detection</span>
+                <span className="text-slate-500 font-semibold text-xs">⏳ Chưa có dữ liệu AI</span>
+              </div>
+            </div>
+          )}
         </div>
 
         <div className="bg-white p-4 sm:p-5 rounded-xl border border-slate-200 shadow-xs space-y-3">
@@ -329,14 +501,29 @@ export function DashboardTab({ registeredCount = 0, registeredIds = [], onNaviga
             <h3 className="font-bold text-slate-900 text-xs sm:text-sm">Thông Báo Hệ Thống</h3>
           </div>
           <div className="space-y-2.5 text-xs">
-            <div className="space-y-0.5">
-              <p className="font-medium text-slate-800 text-xs">● Cuộc thi Analog Moments 2025 đã mở đăng ký.</p>
-              <p className="text-[10px] text-slate-400">2 ngày trước</p>
-            </div>
-            <div className="space-y-0.5">
-              <p className="font-medium text-slate-800 text-xs">● Bài dự thi của bạn đã được duyệt thành công.</p>
-              <p className="text-[10px] text-slate-400">5 ngày trước</p>
-            </div>
+            {contests.filter((c) => c.status === 'Đang diễn ra').slice(0, 1).map((openContest) => (
+              <div key={openContest.id} className="space-y-0.5">
+                <p className="font-medium text-slate-800 text-xs">● Cuộc thi {openContest.title} đang mở nhận bài.</p>
+                <p className="text-[10px] text-slate-400">{openContest.dateRange}</p>
+              </div>
+            ))}
+            {recentEntries.length > 0 ? (
+              <div className="space-y-0.5">
+                <p className="font-medium text-slate-800 text-xs">
+                  ● Bài "{recentEntries[0].title}" đang ở trạng thái: {recentEntries[0].statusLabel}.
+                </p>
+                {recentEntries[0].submittedAt && (
+                  <p className="text-[10px] text-slate-400">Ngày nộp: {recentEntries[0].submittedAt}</p>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-0.5">
+                <p className="font-medium text-slate-700 text-xs">
+                  ● Chào mừng {userName}! Bạn hiện có {registeredCount} cuộc thi đã đăng ký.
+                </p>
+                <p className="text-[10px] text-slate-400">Cập nhật theo tài khoản của bạn</p>
+              </div>
+            )}
           </div>
         </div>
       </div>

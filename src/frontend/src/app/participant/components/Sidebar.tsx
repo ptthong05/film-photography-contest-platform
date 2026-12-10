@@ -12,6 +12,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { authService } from '../../../services/authService';
+import { useSystemConfig } from '../../../services/systemConfigService';
 
 interface SidebarProps {
   activeTab: string;
@@ -47,6 +48,7 @@ export function Sidebar({
   avatarUrl: propAvatarUrl,
   className = '',
 }: SidebarProps) {
+  const systemConfig = useSystemConfig();
   const [avatar, setAvatar] = useState<string | null>(() => {
     if (propAvatarUrl !== undefined) return propAvatarUrl;
     const authUser = authService.getCurrentUser();
@@ -117,11 +119,19 @@ export function Sidebar({
     >
       {/* Brand Header đồng bộ với Admin & Organizer */}
       <div className="flex items-center gap-3 border-b border-white/15 px-4 pb-5 pt-6">
-        <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-600 text-white shadow-sm">
-          <Camera size={22} aria-hidden="true" />
-        </span>
-        <div>
-          <p className="text-base font-bold leading-5 text-white">FilmContest</p>
+        {systemConfig.logoDataUrl ? (
+          <img
+            src={systemConfig.logoDataUrl}
+            alt={systemConfig.platformName}
+            className="h-10 w-10 shrink-0 rounded-xl bg-white object-contain p-0.5 shadow-sm"
+          />
+        ) : (
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-white shadow-sm">
+            <Camera size={22} aria-hidden="true" />
+          </span>
+        )}
+        <div className="min-w-0">
+          <p className="truncate text-base font-bold leading-5 text-white">{systemConfig.platformName}</p>
           <p className="mt-0.5 text-[10px] font-semibold tracking-[0.14em] text-blue-200">
             PARTICIPANT PORTAL
           </p>

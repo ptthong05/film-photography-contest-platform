@@ -18,7 +18,7 @@ export function AdminUserEditPage({ user, onBack, onSave }: AdminUserEditPagePro
     email: user ? user.email : '',
     phone: user ? (user.phone || '') : '',
     password: '',
-    role: user ? user.role : 'PARTICIPANT',
+    role: user ? user.role : 'ORGANIZER',
     status: user ? user.status : 'ACTIVE',
   }));
 
@@ -212,9 +212,11 @@ export function AdminUserEditPage({ user, onBack, onSave }: AdminUserEditPagePro
                 onChange={(e) => setDraft({ ...draft, role: e.target.value as UserRole })}
                 className={selectClass}
               >
-                {Object.entries(ROLE_INFO).map(([val, info]) => (
-                  <option key={val} value={val}>{info.label}</option>
-                ))}
+                {Object.entries(ROLE_INFO)
+                  .filter(([val]) => isEditing || val !== 'PARTICIPANT')
+                  .map(([val, info]) => (
+                    <option key={val} value={val}>{info.label}</option>
+                  ))}
               </select>
             </div>
           </div>

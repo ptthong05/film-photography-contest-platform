@@ -1,7 +1,13 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import { PortalHeader } from "../../../components/PortalHeader";
 import type { OrganizerView } from "../../../types/organizer";
 import { readOrganizerProfile } from "../../../services/profileService";
+import { authService } from "../../../services/authService";
+import {
+  notificationService,
+  toBellNotificationItem,
+  type UserNotification,
+} from "../../../services/notificationService";
 
 export const ORGANIZER_PAGE_INFO: Record<OrganizerView, { title: string; description: string }> = {
   OVERVIEW: {
@@ -77,15 +83,11 @@ export function Topbar({
   onGoHome,
   onOpenMenu,
 }: TopbarProps) {
-  const [avatarUrl, setAvatarUrl] = useState<string | null>(() => {
-    const prof = readOrganizerProfile();
-    return prof.avatarDataUrl || (typeof window !== 'undefined' ? localStorage.getItem('organizer_avatar') : null);
-  });
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(() => readOrganizerProfile().avatarDataUrl ?? null);
 
   useEffect(() => {
     const handleProfileSync = () => {
-      const prof = readOrganizerProfile();
-      setAvatarUrl(prof.avatarDataUrl || (typeof window !== 'undefined' ? localStorage.getItem('organizer_avatar') : null));
+      setAvatarUrl(readOrganizerProfile().avatarDataUrl ?? null);
     };
     window.addEventListener('organizerProfileUpdated', handleProfileSync);
     window.addEventListener('userNameChanged', handleProfileSync);
@@ -96,6 +98,41 @@ export function Topbar({
       window.removeEventListener('storage', handleProfileSync);
     };
   }, []);
+
+  const [notifications, setNotifications] = useState<UserNotification[]>([]);
+
+  const loadNotifications = useCallback(async () => {
+    if (!authService.getToken()) {
+      setNotifications([]);
+      return;
+    }
+    try {
+      const list = await notificationService.getMyNotifications();
+      setNotifications(list);
+    } catch {
+      // ignore fetch error
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadNotifications();
+    const onRefresh = () => {
+      void loadNotifications();
+    };
+    const timer = window.setInterval(onRefresh, 30000);
+    window.addEventListener('notificationsChanged', onRefresh);
+    window.addEventListener('authChanged', onRefresh);
+    window.addEventListener('focus', onRefresh);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('notificationsChanged', onRefresh);
+      window.removeEventListener('authChanged', onRefresh);
+      window.removeEventListener('focus', onRefresh);
+    };
+  }, [loadNotifications]);
+
+  const bellItems = useMemo(() => notifications.slice(0, 10).map(toBellNotificationItem), [notifications]);
+  const unreadCount = useMemo(() => notifications.filter((item) => !item.isRead).length, [notifications]);
 
   const meta = ORGANIZER_PAGE_INFO[activeView] ?? {
     title: "Ban tổ chức",
@@ -109,7 +146,10 @@ export function Topbar({
       userName={organizerName}
       userRole="Ban tổ chức"
       avatarUrl={avatarUrl}
-      unreadCount={2}
+      notifications={bellItems}
+      unreadCount={unreadCount}
+      onMarkAllRead={() => void notificationService.markAllRead().then(loadNotifications).catch(() => {})}
+      onMarkItemRead={(id) => void notificationService.markRead(id).then(loadNotifications).catch(() => {})}
       onOpenProfile={() => onNavigate?.("PROFILE")}
       onGoHome={onGoHome}
       onOpenMenu={onOpenMenu}

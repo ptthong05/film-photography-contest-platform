@@ -5,6 +5,7 @@ import java.time.Instant;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
+import jakarta.persistence.Lob;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
 
@@ -16,7 +17,8 @@ public class SystemSetting {
     @Column(name = "setting_key", length = 80)
     private String key;
 
-    @Column(name = "setting_value", nullable = false, length = 255)
+    @Lob
+    @Column(name = "setting_value", nullable = false)
     private String value;
 
     @Column(name = "updated_at", nullable = false)

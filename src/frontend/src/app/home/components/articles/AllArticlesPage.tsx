@@ -4,6 +4,7 @@ import { Navbar } from '../Navbar';
 import { Footer } from '../Footer';
 import type { ArticleItem } from './data';
 import { getAllUnifiedArticles } from './data';
+import { articleService, mapApiArticleToUi } from '../../../../services/articleService';
 import {
   Search,
   Calendar,
@@ -37,12 +38,31 @@ export function AllArticlesPage({
   const [allArticles, setAllArticles] = useState<ArticleItem[]>(getAllUnifiedArticles);
 
   useEffect(() => {
+    let mounted = true;
+    const load = async () => {
+      try {
+        const apiItems = await articleService.getPublishedArticles();
+        if (mounted && Array.isArray(apiItems) && apiItems.length > 0) {
+          const dbArticles = apiItems.map((item) => mapApiArticleToUi(item));
+          const titles = new Set(dbArticles.map((a) => a.title.toLowerCase()));
+          const editorial = getAllUnifiedArticles().filter((a) => !titles.has(a.title.toLowerCase()));
+          setAllArticles([...dbArticles, ...editorial]);
+          return;
+        }
+      } catch {
+        // Fallback giữ danh sách cục bộ
+      }
+      if (mounted) setAllArticles(getAllUnifiedArticles());
+    };
+
+    void load();
     const handleSync = () => {
-      setAllArticles(getAllUnifiedArticles());
+      void load();
     };
     window.addEventListener('filmcontest:articles-updated', handleSync);
     window.addEventListener('storage', handleSync);
     return () => {
+      mounted = false;
       window.removeEventListener('filmcontest:articles-updated', handleSync);
       window.removeEventListener('storage', handleSync);
     };

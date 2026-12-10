@@ -4,7 +4,7 @@ export type EvaluationStatus = 'NOT_STARTED' | 'DRAFT' | 'FINALIZED';
 /** Tiến độ chấm của giám khảo trong 1 cuộc thi. */
 export type JudgeContestStatus = 'NOT_STARTED' | 'JUDGING' | 'COMPLETED';
 
-export type JudgeNotificationType = 'ASSIGNMENT' | 'DEADLINE' | 'NEW_SUBMISSION' | 'CRITERIA_UPDATE';
+export type JudgeNotificationType = 'ASSIGNMENT' | 'DEADLINE' | 'NEW_SUBMISSION' | 'CRITERIA_UPDATE' | 'SYSTEM_MESSAGE';
 
 export interface JudgingCriterion {
   id: string;
@@ -171,4 +171,4 @@ export interface AwardArchiveItem {
   publishedAt: string;
 }
 
-export type JudgeView = 'OVERVIEW' | 'CONTESTS' | 'ASSIGNED' | 'SCORING' | 'RESULTS' | 'ARCHIVE' | 'ARTICLES' | 'MESSAGES' | 'PROFILE';
+export type JudgeView = 'OVERVIEW' | 'DISCOVER_CONTESTS' | 'CONTESTS' | 'ASSIGNED' | 'SCORING' | 'RESULTS' | 'ARCHIVE' | 'ARTICLES' | 'MESSAGES' | 'PROFILE';

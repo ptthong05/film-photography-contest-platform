@@ -16,6 +16,7 @@ const NOTIF_TITLES: Record<AdminNotificationType, string> = {
   DEADLINE: 'Nhắc hạn chấm thi',
   NEW_SUBMISSION: 'Bài dự thi mới',
   CRITERIA_UPDATE: 'Cập nhật tiêu chí chấm',
+  SYSTEM_MESSAGE: 'Thông báo từ Quản trị viên',
 };
 
 // Tiêu đề và mô tả của 9 màn hình Admin.

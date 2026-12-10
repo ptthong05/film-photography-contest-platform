@@ -1,6 +1,6 @@
 import { Camera, ImageUp, LockKeyhole, Settings2 } from 'lucide-react';
 
-/** Các lựa chọn trong bản demo Admin (không phải thiết lập bảo mật phía máy chủ). */
+/** Tùy chọn cấu hình chung và bảo mật của hệ thống. */
 export type InterfaceLanguage = 'vi' | 'en';
 export type DisplayTimezone = 'Asia/Ho_Chi_Minh' | 'Asia/Bangkok' | 'UTC';
 export type DisplayDateFormat = 'DD/MM/YYYY' | 'MM/DD/YYYY' | 'YYYY-MM-DD';
@@ -11,6 +11,7 @@ export interface SystemSettingsData {
   platformName: string;
   description: string;
   supportEmail: string;
+  logoDataUrl: string | null;
   language: InterfaceLanguage;
   timezone: DisplayTimezone;
   dateFormat: DisplayDateFormat;
@@ -27,6 +28,7 @@ export const DEFAULT_SYSTEM_SETTINGS: SystemSettingsData = {
   platformName: 'FilmContest',
   description: 'Nền tảng tổ chức và quản lý cuộc thi nhiếp ảnh phim tích hợp AI',
   supportEmail: 'admin@filmcontest.vn',
+  logoDataUrl: null,
   language: 'vi',
   timezone: 'Asia/Ho_Chi_Minh',
   dateFormat: 'DD/MM/YYYY',
@@ -39,7 +41,7 @@ export const DEFAULT_SYSTEM_SETTINGS: SystemSettingsData = {
   notifySecurityEvents: true,
 };
 
-/** Xác thực dữ liệu đọc từ localStorage / file JSON trước khi hiển thị. */
+/** Xác thực dữ liệu đọc từ API hoặc file JSON cấu hình trước khi áp dụng. */
 export function parseSystemSettings(raw: unknown): SystemSettingsData | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const candidate = raw as Record<string, unknown>;
@@ -64,10 +66,16 @@ export function parseSystemSettings(raw: unknown): SystemSettingsData | null {
     typeof candidate.notifySecurityEvents !== 'boolean'
   ) return null;
 
+  const logoDataUrl =
+    typeof candidate.logoDataUrl === 'string' && candidate.logoDataUrl.trim().length > 0
+      ? candidate.logoDataUrl.trim()
+      : null;
+
   return {
     platformName: candidate.platformName as string,
     description: candidate.description as string,
     supportEmail: candidate.supportEmail as string,
+    logoDataUrl,
     language: candidate.language as InterfaceLanguage,
     timezone: candidate.timezone as DisplayTimezone,
     dateFormat: candidate.dateFormat as DisplayDateFormat,
@@ -141,16 +149,31 @@ export function SystemSettings({ value, onChange, logoPreview, onChooseLogo, log
           </div>
           <span className={labelClass}>Logo hệ thống</span>
           <div className="flex flex-wrap items-center gap-4">
-            <div className="flex min-h-16 items-center gap-3 rounded-lg bg-blue-50 p-3" aria-label="Logo xem trước">
-              {logoPreview ? <img src={logoPreview} alt="Logo vừa chọn (xem trước)" className="h-12 w-12 rounded-lg object-contain" /> : <span className="flex h-12 w-12 items-center justify-center rounded-lg bg-blue-600 text-white"><Camera size={27} aria-hidden="true" /></span>}
+            <div className="flex min-h-16 items-center gap-3 rounded-lg bg-blue-50 p-3" aria-label="Logo hệ thống">
+              {(logoPreview ?? value.logoDataUrl) ? (
+                <img src={logoPreview ?? value.logoDataUrl ?? undefined} alt="Logo hệ thống" className="h-12 w-12 rounded-lg object-contain" />
+              ) : (
+                <span className="flex h-12 w-12 items-center justify-center rounded-lg bg-blue-600 text-white"><Camera size={27} aria-hidden="true" /></span>
+              )}
               <span className="text-lg font-bold text-blue-900">{value.platformName || 'FilmContest'}</span>
             </div>
             <div>
-              <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-blue-300 bg-white px-3 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-50">
-                <ImageUp size={16} aria-hidden="true" /> Thay đổi logo
-                <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" onChange={(event) => { onChooseLogo(event.target.files?.[0] ?? null); event.target.value = ''; }} />
-              </label>
-              <p className="mt-1 text-xs text-slate-500">PNG, JPG hoặc WebP, tối đa 2 MB. Chỉ xem trước, không tải lên server.</p>
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-blue-300 bg-white px-3 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-50">
+                  <ImageUp size={16} aria-hidden="true" /> Thay đổi logo
+                  <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" onChange={(event) => { onChooseLogo(event.target.files?.[0] ?? null); event.target.value = ''; }} />
+                </label>
+                {(logoPreview ?? value.logoDataUrl) && (
+                  <button
+                    type="button"
+                    onClick={() => onChooseLogo(null)}
+                    className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                  >
+                    Dùng logo mặc định
+                  </button>
+                )}
+              </div>
+              <p className="mt-1 text-xs text-slate-500">PNG, JPG hoặc WebP, tối đa 2 MB.</p>
               {logoError && <p className="mt-1 text-xs text-red-600" role="alert">{logoError}</p>}
             </div>
           </div>
@@ -172,8 +195,7 @@ export function SystemSettings({ value, onChange, logoPreview, onChooseLogo, log
       </section>
 
       <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6" aria-labelledby="security-settings-title">
-        <h3 id="security-settings-title" className="mb-2 flex items-center gap-2 text-base font-bold text-slate-900"><LockKeyhole className="h-5 w-5 text-blue-600" /> Bảo mật (bản mô phỏng)</h3>
-        <p className="mb-3 text-xs text-amber-700">Thay đổi tại đây không kích hoạt 2FA, đăng xuất phiên hay hạn chế thiết bị thực tế. Các chính sách đó phải thực thi tại backend.</p>
+        <h3 id="security-settings-title" className="mb-3 flex items-center gap-2 text-base font-bold text-slate-900"><LockKeyhole className="h-5 w-5 text-blue-600" /> Bảo mật</h3>
         <SettingsToggle label="Bắt buộc xác thực 2 lớp (2FA)" checked={value.requireTwoFactor} onChange={(next) => set('requireTwoFactor', next)} />
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 py-3">
           <label className={labelClass} htmlFor="admin-idle-minutes">Tự động đăng xuất khi không hoạt động (phút)</label>

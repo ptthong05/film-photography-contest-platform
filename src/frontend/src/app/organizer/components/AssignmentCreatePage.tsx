@@ -44,7 +44,10 @@ interface AssignmentCreatePageProps {
   criteria: JudgingCriterion[];
   onSaveCriteria: (items: CriterionDraft[]) => Promise<void>;
   isSubmitting: boolean;
-  onConfirm: (deadline?: string) => void;
+  onConfirm: (
+    deadline: string | undefined,
+    perJudgeAssignments: { judgeId: string; submissionIds: string[] }[],
+  ) => void;
   onBack: () => void;
 }
 
@@ -67,7 +70,9 @@ export function AssignmentCreatePage({
   onConfirm,
   onBack,
 }: AssignmentCreatePageProps) {
-  const [distributionMode, setDistributionMode] = useState<DistributionMethod>("ALL_JUDGE_ALL");
+  const [distributionMode, setDistributionMode] = useState<DistributionMethod>(
+    mode === "AUTO" ? "EQUAL" : "ALL_JUDGE_ALL",
+  );
   const [deadline, setDeadline] = useState<string>("");
 
   const selectedContest = useMemo(
@@ -145,6 +150,18 @@ export function AssignmentCreatePage({
     selectedContest && selectedJudges.length > 0 && eligibleSubmissions.length > 0 && criteria.length > 0 && !isSubmitting,
   );
 
+  const handleConfirmClick = () => {
+    onConfirm(
+      deadline,
+      previewAssignments
+        .filter((item) => item.submissions.length > 0)
+        .map((item) => ({
+          judgeId: item.judge.id,
+          submissionIds: item.submissions.map((sub) => sub.id),
+        })),
+    );
+  };
+
   return (
     <div className="space-y-6 pb-12">
       {/* Header riêng biệt của Trang Phân Công */}
@@ -164,7 +181,7 @@ export function AssignmentCreatePage({
             </button>
             <button
               type="button"
-              onClick={() => onConfirm(deadline)}
+              onClick={handleConfirmClick}
               disabled={!canSubmit}
               className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition"
             >
@@ -566,7 +583,15 @@ export function AssignmentCreatePage({
             {!canSubmit && (
               <div className="mt-4 flex items-center gap-2 rounded-xl bg-amber-50 p-3 text-xs text-amber-800 border border-amber-200">
                 <AlertTriangle size={15} className="shrink-0 text-amber-600" />
-                <span>Hãy chọn cuộc thi và ít nhất 1 giám khảo để hoàn tất phân công.</span>
+                <span>
+                  {!selectedContest
+                    ? "Vui lòng chọn cuộc thi ở Bước 1."
+                    : eligibleSubmissions.length === 0
+                      ? "Cuộc thi này chưa có bài dự thi đã duyệt (hãy duyệt bài ở mục Quản lý bài dự thi trước)."
+                      : criteria.length === 0
+                        ? "Cuộc thi chưa có tiêu chí chấm điểm — hãy thêm tiêu chí ở trên trước khi phân công."
+                        : "Hãy chọn ít nhất 1 giám khảo ở Bước 3 để hoàn tất phân công."}
+                </span>
               </div>
             )}
 
@@ -574,7 +599,7 @@ export function AssignmentCreatePage({
             <div className="mt-5 space-y-2">
               <button
                 type="button"
-                onClick={() => onConfirm(deadline)}
+                onClick={handleConfirmClick}
                 disabled={!canSubmit}
                 className="w-full flex items-center justify-center gap-2 rounded-xl bg-blue-600 py-3 text-sm font-semibold text-white shadow-md hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition"
               >

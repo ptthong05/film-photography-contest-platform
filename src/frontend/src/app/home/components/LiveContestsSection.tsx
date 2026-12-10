@@ -1,6 +1,8 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Trophy, Calendar, Users, ArrowRight } from 'lucide-react';
-import { getAllUnifiedContests } from '../../../services/contestSyncService';
+import type { Contest } from '../../../types/contest';
+import { contestService } from '../../../services/contestService';
+import { formatDate } from '../../../utils/formatDate';
 
 export interface ContestItem {
   id: string;
@@ -21,113 +23,50 @@ interface LiveContestsSectionProps {
   onViewAll?: () => void;
 }
 
-export const FEATURED_CONTESTS: ContestItem[] = [
-  {
-    id: 'analog-moments-2025',
-    title: 'Analog Moments 2025',
-    status: 'active',
-    statusLabel: 'Đang diễn ra',
-    image: 'https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?auto=format&fit=crop&w=1000&q=80',
-    startDate: '01/06/2025',
-    endDate: '30/09/2025',
-    participantsCount: 342,
-    categories: ['Phong cảnh', 'Chân dung', 'Đời sống'],
-    description: 'Ghi lại những khoảnh khắc của thời đại nhiếp ảnh phim. Khám phá vẻ đẹp thuần khiết từ các cuộn phim cổ điển.',
-    prizePool: '50.000.000 VNĐ + Máy ảnh Leica M6',
-  },
-  {
-    id: 'film-and-city',
-    title: 'Film & City',
-    status: 'active',
-    statusLabel: 'Đang diễn ra',
-    image: 'https://images.unsplash.com/photo-1514565131-fce0801e5785?auto=format&fit=crop&w=1000&q=80',
-    startDate: '15/08/2025',
-    endDate: '30/11/2025',
-    participantsCount: 285,
-    categories: ['Đường phố', 'Kiến trúc', 'Đời sống'],
-    description: 'Nhịp sống đô thị qua lăng kính phim 35mm. Sự giao thoa giữa ánh sáng đường phố và sự hoài niệm của màu phim.',
-    prizePool: '35.000.000 VNĐ + 50 cuộn Kodak Tri-X 400',
-  },
-  {
-    id: 'the-vintage-look',
-    title: 'The Vintage Look',
-    status: 'upcoming',
-    statusLabel: 'Sắp diễn ra',
-    image: 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=1000&q=80',
-    startDate: '10/07/2025',
-    endDate: '30/09/2025',
-    participantsCount: 198,
-    categories: ['Chân dung', 'Nghệ thuật', 'Tự do'],
-    description: 'Tôn vinh phong cách retro cổ điển thập niên 80s-90s với màu sắc ấm áp, độ hạt grain tự nhiên và cảm xúc chân thật.',
-    prizePool: '30.000.000 VNĐ + Lens ngàm M vintage',
-  },
-  {
-    id: 'film-portrait-2025',
-    title: 'Film Portrait 2025',
-    status: 'active',
-    statusLabel: 'Đang diễn ra',
-    image: 'https://images.unsplash.com/photo-1534447677768-be436bb09401?auto=format&fit=crop&w=1000&q=80',
-    startDate: '20/07/2025',
-    endDate: '20/10/2025',
-    participantsCount: 215,
-    categories: ['Chân dung', 'Nghệ thuật', 'Ánh sáng'],
-    description: 'Khắc hoạ chân dung con người với chiều sâu cảm xúc, độ tương phản mượt mà và dải sắc độ tự nhiên của film âm bản.',
-    prizePool: '25.000.000 VNĐ + Body Nikon FM2',
-  },
-  {
-    id: 'goc-pho-film',
-    title: 'Góc Phố Film',
-    status: 'active',
-    statusLabel: 'Đang diễn ra',
-    image: 'https://images.unsplash.com/photo-1477959858617-67f30bc75b82?auto=format&fit=crop&w=1000&q=80',
-    startDate: '01/08/2025',
-    endDate: '15/11/2025',
-    participantsCount: 178,
-    categories: ['Đường phố', 'Đời thường', 'Trắng đen'],
-    description: 'Tìm kiếm vẻ đẹp trong những lát cắt bình dị thường nhật trên từng con phố thân quen qua tông màu film hoài niệm.',
-    prizePool: '20.000.000 VNĐ + Voucher tráng scan 1 năm',
-  },
-];
+const DEFAULT_CONTEST_BANNER = 'https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?auto=format&fit=crop&w=1000&q=80';
 
-export function getUnifiedFeaturedContests(): ContestItem[] {
-  const unified = getAllUnifiedContests();
-  const map = new Map<string, ContestItem>();
-
-  // Thêm các cuộc thi do Organizer tạo trước (để hiện lên đầu)
-  for (const c of unified) {
-    const status: ContestItem['status'] = c.status === 'ENDED' ? 'ended' : c.status === 'UPCOMING' ? 'upcoming' : 'active';
-    const statusLabel = status === 'active' ? 'Đang diễn ra' : status === 'upcoming' ? 'Sắp diễn ra' : 'Đã kết thúc';
-    map.set(c.id, {
-      id: c.id,
-      title: c.name,
-      status,
-      statusLabel,
-      image: c.image || 'https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?auto=format&fit=crop&w=1000&q=80',
-      startDate: c.startDate,
-      endDate: c.endDate,
-      participantsCount: c.participantCount || 240,
-      categories: c.tags || ['Nhiếp ảnh phim'],
-      description: c.description || 'Cuộc thi nhiếp ảnh phim analog.',
-      prizePool: c.prizes?.[0]?.reward ? `${c.prizes[0].reward} và nhiều phần thưởng khác` : '50.000.000 VNĐ',
-    });
-  }
-
-  // Thêm các cuộc thi mặc định nếu chưa có
-  for (const fc of FEATURED_CONTESTS) {
-    if (!map.has(fc.id)) {
-      map.set(fc.id, fc);
-    }
-  }
-
-  return Array.from(map.values());
+export function toContestItem(contest: Contest): ContestItem {
+  const status: ContestItem['status'] =
+    contest.status === 'ENDED' ? 'ended' : contest.status === 'UPCOMING' ? 'upcoming' : 'active';
+  const statusLabel =
+    status === 'active' ? 'Đang diễn ra' : status === 'upcoming' ? 'Sắp diễn ra' : 'Đã kết thúc';
+  const topPrize = contest.prizes?.[0];
+  return {
+    id: contest.id,
+    title: contest.name || contest.title || 'Cuộc thi nhiếp ảnh phim',
+    status,
+    statusLabel,
+    image: contest.image || DEFAULT_CONTEST_BANNER,
+    startDate: contest.startDate ? formatDate(contest.startDate) : '—',
+    endDate: contest.endDate ? formatDate(contest.endDate) : '—',
+    participantsCount: contest.participantCount ?? 0,
+    categories: contest.tags && contest.tags.length > 0 ? contest.tags : ['Nhiếp ảnh phim'],
+    description: contest.description || 'Cuộc thi nhiếp ảnh phim analog.',
+    prizePool: topPrize?.reward
+      ? `${topPrize.name ? `${topPrize.name}: ` : ''}${topPrize.reward}`
+      : 'Đang cập nhật',
+  };
 }
 
 export function LiveContestsSection({ onSelectContest, onViewAll }: LiveContestsSectionProps) {
-  const [contestsList, setContestsList] = useState<ContestItem[]>(getUnifiedFeaturedContests);
+  const [contestsList, setContestsList] = useState<ContestItem[]>([]);
+  const [isLoading, setIsLoading] = useState<boolean>(true);
+
+  const loadContests = useCallback(async () => {
+    try {
+      const apiContests = await contestService.getContests();
+      setContestsList(apiContests.map(toContestItem));
+    } catch {
+      setContestsList([]);
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
+    void loadContests();
     const handleUpdate = () => {
-      setContestsList(getUnifiedFeaturedContests());
+      void loadContests();
     };
     window.addEventListener('filmcontest:contests-updated', handleUpdate);
     window.addEventListener('storage', handleUpdate);
@@ -135,7 +74,7 @@ export function LiveContestsSection({ onSelectContest, onViewAll }: LiveContests
       window.removeEventListener('filmcontest:contests-updated', handleUpdate);
       window.removeEventListener('storage', handleUpdate);
     };
-  }, []);
+  }, [loadContests]);
 
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const [isPaused, setIsPaused] = useState(false);
@@ -145,7 +84,7 @@ export function LiveContestsSection({ onSelectContest, onViewAll }: LiveContests
 
   // Check scroll position to update navigation indicators
   const checkScrollState = () => {
-    if (!scrollContainerRef.current) return;
+    if (!scrollContainerRef.current || contestsList.length === 0) return;
     const { scrollLeft, scrollWidth, clientWidth } = scrollContainerRef.current;
     setCanScrollLeft(scrollLeft > 10);
     setCanScrollRight(scrollLeft < scrollWidth - clientWidth - 10);
@@ -236,6 +175,16 @@ export function LiveContestsSection({ onSelectContest, onViewAll }: LiveContests
         onMouseEnter={() => setIsPaused(true)}
         onMouseLeave={() => setIsPaused(false)}
       >
+        {isLoading ? (
+          <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">
+            Đang tải danh sách cuộc thi từ cơ sở dữ liệu...
+          </div>
+        ) : contestsList.length === 0 ? (
+          <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-500">
+            Chưa có cuộc thi nào trong cơ sở dữ liệu.
+          </div>
+        ) : (
+        <>
         <div
           ref={scrollContainerRef}
           style={{
@@ -348,6 +297,8 @@ export function LiveContestsSection({ onSelectContest, onViewAll }: LiveContests
             />
           ))}
         </div>
+        </>
+        )}
       </div>
     </section>
   );

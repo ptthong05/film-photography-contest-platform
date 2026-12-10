@@ -152,10 +152,12 @@ export function ContestDetailPage({ contestId, onBack }: ContestDetailPageProps)
   const fetcher = useCallback(async () => getOrganizerContestCopy(contestId) ?? await contestService.getContestById(contestId), [contestId]);
   const { data: baseContest, isLoading, error } = useFetch(fetcher);
   const judges = useFetch(organizerUserService.getJudges);
-  const submissions = useFetch(submissionService.getSubmissions);
+  const submissionsFetcher = useCallback(() => submissionService.getManagedSubmissions(contestId), [contestId]);
+  const submissions = useFetch(submissionsFetcher);
   const contest = baseContest ? withContestSettings(baseContest) : null;
   const [activeTab, setActiveTab] = useState<DetailTab>("overview");
   const [draft, setDraft] = useState<ContestManagementSettings | null>(null);
+  const [reviewingSubmissionId, setReviewingSubmissionId] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastNotice | null>(null);
   const [judgeSearch, setJudgeSearch] = useState("");
   const [judgeFilter, setJudgeFilter] = useState<"ALL" | "ASSIGNED" | "UNASSIGNED">("ALL");
@@ -163,7 +165,9 @@ export function ContestDetailPage({ contestId, onBack }: ContestDetailPageProps)
 
   const isEnded = contest?.status === "ENDED";
   const contestSubmissions = (submissions.data ?? []).filter((submission) =>
-    submission.contestName === contest?.name || submission.contestName === baseContest?.name
+    String(submission.contestId ?? "") === String(contestId) ||
+    submission.contestName === contest?.name ||
+    submission.contestName === baseContest?.name
   );
 
   const showToast = (message: string, type: 'success' | 'error' | 'info' = 'success') => {
@@ -350,10 +354,24 @@ export function ContestDetailPage({ contestId, onBack }: ContestDetailPageProps)
     updateDraft({ prizes: draft.prizes.map((prize, prizeIndex) => prizeIndex === index ? { ...prize, [key]: value } : prize) });
   };
 
-  const reviewSubmission = (submission: Submission, reviewStatus: "APPROVED" | "REJECTED") => {
+  const reviewSubmission = async (submission: Submission, reviewStatus: "APPROVED" | "REJECTED") => {
     if (!draft) return;
-    updateDraft({ submissionReviews: { ...(draft.submissionReviews ?? {}), [submission.id]: reviewStatus } });
-    showToast(`${reviewStatus === "APPROVED" ? "Đã duyệt" : "Đã từ chối"} bài thi ${submission.code}`, "info");
+    setReviewingSubmissionId(submission.id);
+    try {
+      await submissionService.reviewManagedSubmission(
+        submission.id,
+        reviewStatus === "APPROVED" ? "VERIFIED" : "REJECTED",
+        reviewStatus === "REJECTED" ? "Không đạt yêu cầu kỹ thuật hoặc thể lệ cuộc thi." : undefined,
+      );
+      await submissions.refetch();
+      updateDraft({ submissionReviews: { ...(draft.submissionReviews ?? {}), [submission.id]: reviewStatus } });
+      window.dispatchEvent(new Event("filmcontest:submissions-updated"));
+      showToast(`${reviewStatus === "APPROVED" ? "Đã duyệt" : "Đã từ chối"} bài thi ${submission.code}`, "success");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Không cập nhật được trạng thái bài thi.", "error");
+    } finally {
+      setReviewingSubmissionId(null);
+    }
   };
 
   // Mock timeline milestones based on contest dates (matching Admin)
@@ -1318,7 +1336,9 @@ export function ContestDetailPage({ contestId, onBack }: ContestDetailPageProps)
 
                   <div className="space-y-3">
                     {contestSubmissions.map((submission) => {
-                      const review = draft.submissionReviews?.[submission.id];
+                      const review = submission.reviewStatus ?? draft.submissionReviews?.[submission.id];
+                      const isPending = !review || review === "PENDING";
+                      const isBusy = reviewingSubmissionId === submission.id;
                       const statusLabel = review === "APPROVED" ? "Đã duyệt" : review === "REJECTED" ? "Đã từ chối" : submission.status === "VALID" ? "Hợp lệ" : "Chờ duyệt";
                       const statusTone = review === "REJECTED" ? "bg-rose-50 text-rose-700" : review === "APPROVED" || submission.status === "VALID" ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700";
 
@@ -1341,15 +1361,17 @@ export function ContestDetailPage({ contestId, onBack }: ContestDetailPageProps)
                           <div className="flex shrink-0 gap-2">
                             <button
                               type="button"
-                              onClick={() => reviewSubmission(submission, "APPROVED")}
-                              className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 px-3 py-2 text-xs font-semibold text-emerald-700 hover:bg-emerald-50 cursor-pointer"
+                              disabled={!isPending || isBusy}
+                              onClick={() => void reviewSubmission(submission, "APPROVED")}
+                              className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 px-3 py-2 text-xs font-semibold text-emerald-700 hover:bg-emerald-50 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
                             >
-                              <CheckCircle2 size={14} aria-hidden="true" /> Duyệt
+                              <CheckCircle2 size={14} aria-hidden="true" /> {isBusy ? "Đang lưu..." : "Duyệt"}
                             </button>
                             <button
                               type="button"
-                              onClick={() => reviewSubmission(submission, "REJECTED")}
-                              className="inline-flex items-center gap-1 rounded-lg border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50 cursor-pointer"
+                              disabled={!isPending || isBusy}
+                              onClick={() => void reviewSubmission(submission, "REJECTED")}
+                              className="inline-flex items-center gap-1 rounded-lg border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
                             >
                               <XCircle size={14} aria-hidden="true" /> Từ chối
                             </button>

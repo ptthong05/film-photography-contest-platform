@@ -25,7 +25,7 @@ const ROLE_TABS: { value: RoleFilter; label: string }[] = [
 const EMPTY_DRAFT: UserDraft = {
   fullName: '',
   email: '',
-  role: 'PARTICIPANT',
+  role: 'ORGANIZER',
   status: 'ACTIVE',
 };
 
@@ -136,6 +136,9 @@ export function UsersView() {
           name: fullName, email, phone, password: password || undefined, role: draft.role,
         });
       } else {
+        if (draft.role === 'PARTICIPANT') {
+          throw new Error('Admin không cấp tài khoản cho vai trò Thí sinh.');
+        }
         if (!password) throw new Error('Vui lòng nhập mật khẩu ban đầu.');
         const body = { name: fullName, email, phone, password, role: draft.role };
         if (draft.role === 'ORGANIZER' || draft.role === 'JUDGE') {

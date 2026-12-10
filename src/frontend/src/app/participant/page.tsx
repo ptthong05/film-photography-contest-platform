@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { Camera, Menu, X } from 'lucide-react';
 import { PortalHeader } from '../../components/PortalHeader';
 import { Sidebar } from './components/Sidebar';
@@ -10,8 +10,14 @@ import { SubmitEntryForm } from './components/SubmitEntryForm';
 import { MyEntriesList } from './components/MyEntriesList';
 import { ResultsTab } from './components/ResultsTab';
 import { authService } from '../../services/authService';
+import {
+  notificationService,
+  toBellNotificationItem,
+  type UserNotification,
+} from '../../services/notificationService';
 // === [TV2 - BẮT ĐẦU PHẦN THÊM MỚI] Nhập dịch vụ đăng ký cuộc thi thật ===
 import { registrationService } from '../../services/registrationService';
+import { participantStorageKey } from '../../utils/participantStorage';
 // === [TV2 - KẾT THÚC PHẦN THÊM MỚI] ===
 
 interface ParticipantPageProps {
@@ -81,10 +87,44 @@ export default function ParticipantPage({ onGoHome }: ParticipantPageProps) {
   });
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const mobileCloseButtonRef = useRef<HTMLButtonElement>(null);
+  const [notifications, setNotifications] = useState<UserNotification[]>([]);
+
+  const loadNotifications = useCallback(async () => {
+    if (!authService.getToken()) {
+      setNotifications([]);
+      return;
+    }
+    try {
+      const list = await notificationService.getMyNotifications();
+      setNotifications(list);
+    } catch {
+      // ignore notification fetch failure
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadNotifications();
+    const onRefresh = () => {
+      void loadNotifications();
+    };
+    const timer = window.setInterval(onRefresh, 30000);
+    window.addEventListener('notificationsChanged', onRefresh);
+    window.addEventListener('authChanged', onRefresh);
+    window.addEventListener('focus', onRefresh);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('notificationsChanged', onRefresh);
+      window.removeEventListener('authChanged', onRefresh);
+      window.removeEventListener('focus', onRefresh);
+    };
+  }, [loadNotifications]);
+
+  const bellItems = useMemo(() => notifications.slice(0, 10).map(toBellNotificationItem), [notifications]);
+  const unreadCount = useMemo(() => notifications.filter((item) => !item.isRead).length, [notifications]);
 
   const [registeredContestIds, setRegisteredContestIds] = useState<string[]>(() => {
     try {
-      const saved = localStorage.getItem('participant_registered_contests');
+      const saved = localStorage.getItem(participantStorageKey('participant_registered_contests'));
       if (saved) {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed)) return parsed;
@@ -97,30 +137,46 @@ export default function ParticipantPage({ onGoHome }: ParticipantPageProps) {
 
   // === [TV2 - BẮT ĐẦU PHẦN THÊM MỚI] Tải danh sách cuộc thi đã đăng ký từ máy chủ ===
   useEffect(() => {
-    const authUser = authService.getCurrentUser() as { id?: number | string } | null;
-    if (!authUser?.id) return;
+    const loadRegistrations = () => {
+      const authUser = authService.getCurrentUser() as { id?: number | string } | null;
+      if (!authUser?.id) {
+        setRegisteredContestIds([]);
+        return;
+      }
 
-    registrationService
-      .getRegistrationsByUser(String(authUser.id))
-      .then((items) => {
-        if (!Array.isArray(items)) return;
-        const activeIds = items
-          .filter((item) => item.status !== 'REJECTED')
-          .map((item) => String(item.contestId));
-        setRegisteredContestIds(activeIds);
-        localStorage.setItem('participant_registered_contests', JSON.stringify(activeIds));
-        localStorage.setItem('participant_registrations', JSON.stringify(activeIds));
-      })
-      .catch(() => {
-        // Giữ nguyên danh sách cục bộ nếu máy chủ chưa phản hồi
-      });
+      try {
+        const scopedSaved = localStorage.getItem(participantStorageKey('participant_registered_contests'));
+        setRegisteredContestIds(scopedSaved ? JSON.parse(scopedSaved) : []);
+      } catch {
+        setRegisteredContestIds([]);
+      }
+
+      registrationService
+        .getRegistrationsByUser(String(authUser.id))
+        .then((items) => {
+          if (!Array.isArray(items)) return;
+          const activeIds = items
+            .filter((item) => item.status !== 'REJECTED')
+            .map((item) => String(item.contestId));
+          setRegisteredContestIds(activeIds);
+          localStorage.setItem(participantStorageKey('participant_registered_contests'), JSON.stringify(activeIds));
+          localStorage.setItem(participantStorageKey('participant_registrations'), JSON.stringify(activeIds));
+        })
+        .catch(() => {
+          // Giữ nguyên danh sách cục bộ theo từng tài khoản nếu máy chủ tạm gián đoạn
+        });
+    };
+
+    loadRegistrations();
+    window.addEventListener('authChanged', loadRegistrations);
+    return () => window.removeEventListener('authChanged', loadRegistrations);
   }, []);
   // === [TV2 - KẾT THÚC PHẦN THÊM MỚI] ===
 
   useEffect(() => {
     const handleRegistrationChange = () => {
       try {
-        const saved = localStorage.getItem('participant_registered_contests');
+        const saved = localStorage.getItem(participantStorageKey('participant_registered_contests'));
         setRegisteredContestIds(saved ? JSON.parse(saved) : []);
       } catch (e) {
         console.error(e);
@@ -174,8 +230,8 @@ export default function ParticipantPage({ onGoHome }: ParticipantPageProps) {
       updated = [...registeredContestIds, contestId];
     }
     setRegisteredContestIds(updated);
-    localStorage.setItem('participant_registered_contests', JSON.stringify(updated));
-    localStorage.setItem('participant_registrations', JSON.stringify(updated));
+    localStorage.setItem(participantStorageKey('participant_registered_contests'), JSON.stringify(updated));
+    localStorage.setItem(participantStorageKey('participant_registrations'), JSON.stringify(updated));
     window.dispatchEvent(new Event('contestRegistrationChanged'));
 
     // === [TV2 - BẮT ĐẦU PHẦN THÊM MỚI] Gửi yêu cầu đăng ký cuộc thi thật lên máy chủ ===
@@ -187,6 +243,9 @@ export default function ParticipantPage({ onGoHome }: ParticipantPageProps) {
           .registerForContest({
             contestId: numericContestId,
             userId: String(authUser.id),
+          })
+          .then(() => {
+            window.dispatchEvent(new Event('contestRegistrationChanged'));
           })
           .catch(() => {
             // Giữ trạng thái cục bộ nếu người dùng chưa đăng nhập hoặc máy chủ tạm gián đoạn
@@ -247,7 +306,10 @@ export default function ParticipantPage({ onGoHome }: ParticipantPageProps) {
           userName={userName}
           userRole="Thí sinh"
           avatarUrl={avatarUrl}
-          unreadCount={2}
+          notifications={bellItems}
+          unreadCount={unreadCount}
+          onMarkAllRead={() => void notificationService.markAllRead().then(loadNotifications).catch(() => {})}
+          onMarkItemRead={(id) => void notificationService.markRead(id).then(loadNotifications).catch(() => {})}
           onOpenProfile={() => setActiveTab('profile')}
           onGoHome={onGoHome}
           onOpenMenu={() => setIsMobileMenuOpen(true)}
@@ -262,6 +324,8 @@ export default function ParticipantPage({ onGoHome }: ParticipantPageProps) {
           {activeTab === 'dashboard' && (
             <DashboardTab
               registeredCount={registeredContestIds.length}
+              registeredIds={registeredContestIds}
+              onToggleRegister={handleToggleRegister}
               onNavigate={handleNavigateTab}
             />
           )}

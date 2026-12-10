@@ -17,13 +17,8 @@ import { ContestCover } from "./ContestCover";
 import { OrganizerPageHeader } from "./OrganizerPageHeader";
 import {
   archiveOrganizerContest,
-  deleteOrganizerContest,
-  duplicateOrganizerContest,
-  getOrganizerContestCopies,
   isOrganizerContestArchived,
-  isOrganizerContestDeleted,
   restoreOrganizerContest,
-  withContestSettings,
 } from "./contestManagementStorage";
 
 type StatusFilter = ContestStatus | "ALL";
@@ -68,16 +63,7 @@ export function ContestsView({ onNavigate }: OrganizerViewProps) {
     };
   }, [refetch]);
 
-  const contests = useMemo(() => {
-    const rawList = [...(data ?? []), ...getOrganizerContestCopies()];
-    const map = new Map<string, Contest>();
-    for (const contest of rawList) {
-      if (!isOrganizerContestDeleted(contest.id)) {
-        map.set(contest.id, withContestSettings(contest));
-      }
-    }
-    return Array.from(map.values());
-  }, [data, collectionVersion]);
+  const contests = useMemo(() => data ?? [], [data]);
 
   const availableYears = [...new Set(contests.map((contest) => contest.startDate.slice(0, 4)))].sort().reverse();
   const availableCategories = [...new Set(contests.flatMap((contest) => contest.tags ?? []))]
@@ -120,11 +106,34 @@ export function ContestsView({ onNavigate }: OrganizerViewProps) {
     setOpenMenuId(null);
     onNavigate({ view: "CONTEST_DETAIL", id: contest.id });
   };
-  const duplicateContest = (contest: Contest) => {
-    const copy = duplicateOrganizerContest(contest);
-    setCollectionVersion((version) => version + 1);
+  const duplicateContest = async (contest: Contest) => {
     setOpenMenuId(null);
-    onNavigate({ view: "CONTEST_DETAIL", id: copy.id });
+    try {
+      const created = await contestService.createContest(
+        {
+          name: `${contest.name} (Bản sao)`,
+          organizer: contest.organizer,
+          image: contest.image,
+          category: contest.tags?.[0] || "Đời sống",
+          tags: contest.tags,
+          description: contest.description || "",
+          rules: contest.rules,
+          criteria: contest.criteria ?? [],
+          maxPhotosPerPerson: contest.maxPhotosPerPerson ?? 3,
+          startDate: contest.startDate,
+          endDate: contest.endDate,
+          judgingEndDate: contest.judgingEndDate,
+          resultsDate: contest.resultsDate,
+          prizes: contest.prizes ?? [],
+          judgeIds: null,
+        },
+        contest.judgeNames ?? [],
+      );
+      await refetch();
+      onNavigate({ view: "CONTEST_DETAIL", id: created.id });
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Không thể nhân bản cuộc thi", "error");
+    }
   };
   const archiveContest = (contest: Contest) => {
     archiveOrganizerContest(contest.id);
@@ -138,12 +147,16 @@ export function ContestsView({ onNavigate }: OrganizerViewProps) {
     setOpenMenuId(null);
     showToast("Đã khôi phục cuộc thi", 'success');
   };
-  const removeContest = (contest: Contest) => {
-    if (!window.confirm(`Xóa cuộc thi “${contest.name}” khỏi danh sách Organizer?`)) return;
-    deleteOrganizerContest(contest.id);
-    setCollectionVersion((version) => version + 1);
+  const removeContest = async (contest: Contest) => {
+    if (!window.confirm(`Xóa cuộc thi “${contest.name}” khỏi cơ sở dữ liệu?`)) return;
     setOpenMenuId(null);
-    showToast("Đã xóa cuộc thi", 'info');
+    try {
+      await contestService.deleteContest(contest.id);
+      await refetch();
+      showToast("Đã xóa cuộc thi khỏi cơ sở dữ liệu", 'info');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Không thể xóa cuộc thi (có thể đã có dữ liệu liên kết).", "error");
+    }
   };
 
   return (
@@ -274,7 +287,7 @@ function ContestRow({ contest, seed, isArchived, isMenuOpen, onToggleMenu, onQui
           className="h-20 w-24 shrink-0 overflow-hidden rounded-lg bg-gradient-to-br from-slate-300 to-slate-600 sm:h-24 sm:w-32 cursor-pointer transition hover:opacity-90"
           title={`Xem chi tiết cuộc thi ${contest.name}`}
         >
-          <ContestCover title={contest.name} seed={seed} className="h-full w-full object-cover" />
+          <ContestCover title={contest.name} seed={seed} imageUrl={contest.image} className="h-full w-full object-cover" />
         </button>
         <div className="min-w-0 flex-1 space-y-1.5">
           <div className="flex flex-wrap items-center gap-2">

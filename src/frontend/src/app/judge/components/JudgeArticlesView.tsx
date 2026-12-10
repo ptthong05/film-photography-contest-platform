@@ -26,6 +26,12 @@ import {
   deleteCustomArticle,
   type ArticleItem
 } from '../../home/components/articles/data';
+import {
+  articleService,
+  mapApiArticleToUi,
+  stableNumericAuthorId,
+} from '../../../services/articleService';
+import { authService } from '../../../services/authService';
 
 interface JudgeArticlesViewProps {
   profile: JudgeProfile | null;
@@ -75,19 +81,45 @@ export function JudgeArticlesView({ profile, onViewArticleDetail }: JudgeArticle
   const [tagsInput, setTagsInput] = useState('Góc nhìn giám khảo, Nhiếp ảnh phim, Kinh nghiệm');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  const loadArticles = () => {
+  const loadArticles = React.useCallback(async () => {
+    const authUser = authService.getCurrentUser();
+    const numericAuthorId = stableNumericAuthorId(authUser?.id);
+    const judgeName = profile?.fullName || authUser?.fullName || 'Giám khảo';
+    const judgeAvatar = profile?.avatarUrl || authUser?.avatarUrl || undefined;
+
+    try {
+      const [byAuthor, published] = await Promise.all([
+        articleService.getArticlesByAuthor(numericAuthorId).catch(() => []),
+        articleService.getPublishedArticles().catch(() => []),
+      ]);
+      const combinedMap = new Map<number, ArticleItem>();
+      for (const item of [...byAuthor, ...published]) {
+        if (!combinedMap.has(item.id)) {
+          combinedMap.set(item.id, mapApiArticleToUi(item, `${judgeName} (Giám khảo)`, judgeAvatar));
+        }
+      }
+      if (combinedMap.size > 0) {
+        setArticles(Array.from(combinedMap.values()));
+        return;
+      }
+    } catch {
+      // Fallback sang dữ liệu cục bộ nếu chưa có backend
+    }
     setArticles(getCustomArticles());
-  };
+  }, [profile?.avatarUrl, profile?.fullName]);
 
   useEffect(() => {
-    loadArticles();
-    window.addEventListener('filmcontest:articles-updated', loadArticles);
-    window.addEventListener('storage', loadArticles);
-    return () => {
-      window.removeEventListener('filmcontest:articles-updated', loadArticles);
-      window.removeEventListener('storage', loadArticles);
+    void loadArticles();
+    const onRefresh = () => {
+      void loadArticles();
     };
-  }, []);
+    window.addEventListener('filmcontest:articles-updated', onRefresh);
+    window.addEventListener('storage', onRefresh);
+    return () => {
+      window.removeEventListener('filmcontest:articles-updated', onRefresh);
+      window.removeEventListener('storage', onRefresh);
+    };
+  }, [loadArticles]);
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -122,11 +154,25 @@ export function JudgeArticlesView({ profile, onViewArticleDetail }: JudgeArticle
     setIsComposing(true);
   };
 
-  const handleDelete = (id: string, articleTitle: string) => {
-    if (window.confirm(`Bạn có chắc chắn muốn xóa bài viết "${articleTitle}" khỏi hệ thống và mục Tin tức trang chủ?`)) {
-      deleteCustomArticle(id);
-      showToast('Đã xóa bài viết thành công.');
+  const handleDelete = async (id: string, articleTitle: string) => {
+    if (!window.confirm(`Bạn có chắc chắn muốn xóa bài viết "${articleTitle}" khỏi hệ thống và mục Tin tức trang chủ?`)) {
+      return;
     }
+    const numericId = Number(id);
+    if (!Number.isNaN(numericId) && Number.isInteger(numericId) && numericId > 0) {
+      try {
+        await articleService.deleteArticle(numericId);
+        window.dispatchEvent(new Event('filmcontest:articles-updated'));
+        await loadArticles();
+        showToast('Đã xóa bài viết khỏi CSDL thành công.');
+        return;
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Không thể xóa bài viết trên máy chủ.');
+        return;
+      }
+    }
+    deleteCustomArticle(id);
+    showToast('Đã xóa bài viết thành công.');
   };
 
   const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -142,7 +188,7 @@ export function JudgeArticlesView({ profile, onViewArticleDetail }: JudgeArticle
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) {
       alert('Vui lòng nhập tiêu đề bài viết!');
@@ -157,12 +203,54 @@ export function JudgeArticlesView({ profile, onViewArticleDetail }: JudgeArticle
       return;
     }
 
-    const judgeName = profile?.fullName || 'Giám khảo';
+    const authUser = authService.getCurrentUser();
+    const numericAuthorId = stableNumericAuthorId(authUser?.id);
+    const judgeName = profile?.fullName || authUser?.fullName || 'Giám khảo';
     const judgeAvatar =
       profile?.avatarUrl ||
       'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80';
 
-    // Tạo HTML từ content
+    // Bảng articles giới hạn cover_image 500 ký tự nên tránh gửi data:image base64 quá dài lên API
+    const safeCoverImage =
+      imageUrl && imageUrl.length <= 500 && !imageUrl.startsWith('data:')
+        ? imageUrl
+        : SAMPLE_COVERS[0].url;
+
+    const existingNumericId = editingId ? Number(editingId) : NaN;
+    try {
+      if (editingId && !Number.isNaN(existingNumericId) && Number.isInteger(existingNumericId)) {
+        await articleService.updateArticle(existingNumericId, {
+          title: title.trim(),
+          summary: excerpt.trim(),
+          content: content.trim(),
+          coverImage: safeCoverImage,
+          authorId: numericAuthorId,
+          status: 'PUBLISHED',
+        });
+      } else {
+        await articleService.createArticle({
+          title: title.trim(),
+          summary: excerpt.trim(),
+          content: content.trim(),
+          coverImage: safeCoverImage,
+          authorId: numericAuthorId,
+          status: 'PUBLISHED',
+        });
+      }
+      window.dispatchEvent(new Event('filmcontest:articles-updated'));
+      await loadArticles();
+      setIsComposing(false);
+      showToast(
+        editingId
+          ? 'Đã cập nhật bài viết lên CSDL thành công!'
+          : 'Bài viết đã được lưu CSDL & xuất bản ra Trang chủ!',
+      );
+      return;
+    } catch {
+      // Fallback lưu cục bộ nếu backend tạm thời không kết nối được
+    }
+
+    // Tạo HTML từ content (fallback cục bộ)
     const paragraphs = content
       .split('\n\n')
       .map((p) => p.trim())

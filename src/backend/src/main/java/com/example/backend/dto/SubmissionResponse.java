@@ -34,9 +34,11 @@ public record SubmissionResponse(
         Instant reviewedAt,
         long version) {
     public static SubmissionResponse from(Submission s) {
+        String rawId = s.getId();
+        String shortId = rawId != null && rawId.length() > 8 ? rawId.substring(0, 8) : String.valueOf(rawId);
         return new SubmissionResponse(
-                s.getId(),
-                "SUB-" + s.getId().substring(0, 8),
+                rawId,
+                "SUB-" + shortId,
                 s.getContestId(),
                 null,
                 s.getParticipantId(),

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Check, ChevronLeft, ChevronRight, Clock3, Eye, FileImage, Filter, Search, X } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, Eye, FileImage, Filter, Search, X } from "lucide-react";
 import { StateMessage } from "../../../components/StateMessage";
 import { useFetch } from "../../../hooks/useFetch";
 import { submissionService } from "../../../services/submissionService";
@@ -93,6 +93,7 @@ export function SubmissionsView({ onNavigate }: OrganizerViewProps) {
     try {
       await submissionService.reviewManagedSubmission(submission.id, status, reason);
       await submissions.refetch();
+      window.dispatchEvent(new Event("filmcontest:submissions-updated"));
       return true;
     } catch (err) {
       setReviewError(err instanceof Error ? err.message : "Không cập nhật được trạng thái duyệt bài.");
@@ -259,13 +260,23 @@ export function SubmissionsView({ onNavigate }: OrganizerViewProps) {
                 })}
               </tbody>
             </table>
-            {filteredRows.length === 0 && <div className="flex flex-col items-center px-4 py-14 text-center"><span className="flex size-12 items-center justify-center rounded-2xl bg-slate-100 text-slate-400"><FileImage size={23} aria-hidden="true" /></span><p className="mt-3 font-semibold text-slate-700">Không tìm thấy bài dự thi phù hợp</p><p className="mt-1 text-sm text-slate-500">Thử đổi từ khóa hoặc bộ lọc trạng thái, cuộc thi.</p></div>}
+            {filteredRows.length === 0 && (
+              <div className="flex flex-col items-center px-4 py-14 text-center">
+                <span className="flex size-12 items-center justify-center rounded-2xl bg-slate-100 text-slate-400"><FileImage size={23} aria-hidden="true" /></span>
+                <p className="mt-3 font-semibold text-slate-700">
+                  {rows.length === 0 ? "Chưa có bài dự thi nào" : "Không tìm thấy bài dự thi phù hợp"}
+                </p>
+                <p className="mt-1 text-sm text-slate-500">
+                  {rows.length === 0
+                    ? "Khi có thí sinh nộp bài vào cuộc thi do bạn phụ trách, bài dự thi sẽ tự động hiển thị tại đây."
+                    : "Thử đổi từ khóa hoặc bộ lọc trạng thái, cuộc thi."}
+                </p>
+              </div>
+            )}
           </div>
 
           <footer className="flex flex-col gap-3 border-t border-slate-200 px-4 py-3 text-xs text-slate-600 sm:flex-row sm:items-center sm:justify-between"><p>Hiển thị {filteredRows.length === 0 ? 0 : (currentPage - 1) * PAGE_SIZE + 1}–{Math.min(currentPage * PAGE_SIZE, filteredRows.length)} trong {filteredRows.length} bài dự thi</p><div className="flex items-center gap-2"><span className="mr-1">Trang {currentPage} / {pageCount}</span><button type="button" onClick={() => setPage(Math.max(1, currentPage - 1))} disabled={currentPage <= 1} aria-label="Trang trước" className="rounded-lg border border-slate-200 p-2 hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-40"><ChevronLeft size={16} /></button><button type="button" onClick={() => setPage(Math.min(pageCount, currentPage + 1))} disabled={currentPage >= pageCount} aria-label="Trang sau" className="rounded-lg border border-slate-200 p-2 hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-40"><ChevronRight size={16} /></button></div></footer>
         </div>
-
-        <p className="flex items-start gap-2 text-xs leading-5 text-slate-500"><Clock3 size={15} className="mt-0.5 shrink-0" aria-hidden="true" />Quyết định duyệt được gửi lên máy chủ qua API và áp dụng ngay cho toàn hệ thống. Backend chỉ cho duyệt/từ chối bài đang chờ duyệt — bài đã có quyết định thì không đặt lại được; từ chối bắt buộc kèm lý do để thí sinh biết cần sửa gì.</p>
       </>}
 
       {rejectTarget && (

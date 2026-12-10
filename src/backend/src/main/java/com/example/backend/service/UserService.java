@@ -35,6 +35,9 @@ public class UserService {
     }
 
     public UserResponse createUser(UserRequest request) {
+        if (request.role() == null || request.role() == Role.PARTICIPANT) {
+            throw new IllegalArgumentException("Quản trị viên không cấp tài khoản cho vai trò Thí sinh (Participant).");
+        }
         ensureEmailNotTaken(request.email());
         if (request.phone() != null && !request.phone().isBlank()) {
             ensurePhoneNotTaken(request.phone().trim());

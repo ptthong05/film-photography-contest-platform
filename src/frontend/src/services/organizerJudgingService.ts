@@ -12,6 +12,15 @@ import type {
 import type { Judge } from '../types/organizerUser';
 import type { Submission } from '../types/submission';
 import { request } from './apiClient';
+import { API_BASE_URL } from './apiConfig';
+
+function resolveJudgingAssetUrl(url?: string | null): string | undefined {
+  if (!url) return undefined;
+  if (url.startsWith('/api/')) {
+    return `${API_BASE_URL.replace(/\/api\/?$/, '')}${url}`;
+  }
+  return url;
+}
 
 /*
  * API chấm thi phía Ban tổ chức: phân công, tiêu chí, tổng hợp điểm và công bố kết quả (backend TV04).
@@ -59,7 +68,7 @@ function toContest(item: ApiContest): Contest {
     status: CONTEST_STATUS[item.status] ?? 'UPCOMING',
     description: item.description ?? undefined,
     organizer: item.organizer ?? undefined,
-    image: item.bannerUrl ?? undefined,
+    image: resolveJudgingAssetUrl(item.bannerUrl),
   };
 }
 
@@ -89,7 +98,7 @@ export function toSubmission(item: SubmissionSummary, contest: { id: string; nam
     submittedAt: item.submittedAt,
     status: 'VALID',
     category: item.category ?? undefined,
-    imageUrl: item.imageUrl ?? undefined,
+    imageUrl: resolveJudgingAssetUrl(item.imageUrl),
     metadata: {
       filmStock: item.filmStock ?? MISSING_VALUE,
       iso: MISSING_VALUE,
@@ -106,6 +115,35 @@ export function toSubmission(item: SubmissionSummary, contest: { id: string; nam
   };
 }
 
+export interface AwardArchiveRecord {
+  submissionId: string;
+  code: string;
+  contestId: string;
+  contestTitle: string;
+  year: number;
+  ranking: number;
+  prizeRank: PrizeRank;
+  averageScore: number;
+  title: string;
+  authorName: string | null;
+  category: string | null;
+  imageUrl: string | null;
+  metadata: {
+    filmBrand?: string | null;
+    filmStock?: string | null;
+    iso?: number | null;
+    camera?: string | null;
+    lens?: string | null;
+    filmFormat?: string | null;
+    frameNumber?: number | null;
+    shootingDate?: string | null;
+    shootingLocation?: string | null;
+    developingLab?: string | null;
+    scanningSpecs?: string | null;
+  } | null;
+  publishedAt: string;
+}
+
 function contestPath(contestId: string, suffix: string): string {
   return `/contests/${encodeURIComponent(contestId)}${suffix}`;
 }
@@ -118,8 +156,16 @@ export const organizerJudgingService = {
 
   getAssignments: (): Promise<JudgeAssignmentRecord[]> => request<JudgeAssignmentRecord[]>('/assignments'),
 
-  getSetup: (contestId: string): Promise<AssignmentSetup> =>
-    request<AssignmentSetup>(`/assignments/setup?contestId=${encodeURIComponent(contestId)}`),
+  getSetup: async (contestId: string): Promise<AssignmentSetup> => {
+    const setup = await request<AssignmentSetup>(`/assignments/setup?contestId=${encodeURIComponent(contestId)}`);
+    return {
+      ...setup,
+      submissions: setup.submissions.map((item) => ({
+        ...item,
+        imageUrl: resolveJudgingAssetUrl(item.imageUrl) ?? null,
+      })),
+    };
+  },
 
   /** deadline (yyyy-MM-dd): tạo vòng chấm nếu cuộc thi chưa có, hoặc dời ngày kết thúc của vòng */
   assign: (body: { contestId: string; judgeId: string; submissionIds: string[]; deadline?: string }) =>
@@ -143,7 +189,19 @@ export const organizerJudgingService = {
       body: JSON.stringify({ criteria }),
     }),
 
-  getScoring: (contestId: string) => request<ContestScoring>(contestPath(contestId, '/scoring')),
+  getScoring: async (contestId: string) => {
+    const scoring = await request<ContestScoring>(contestPath(contestId, '/scoring'));
+    return {
+      ...scoring,
+      entries: scoring.entries.map((entry) => ({
+        ...entry,
+        submission: {
+          ...entry.submission,
+          imageUrl: resolveJudgingAssetUrl(entry.submission.imageUrl) ?? null,
+        },
+      })),
+    };
+  },
 
   publish: (contestId: string, awards: { submissionId: string; prizeRank: PrizeRank }[]) =>
     request<ContestScoring>(contestPath(contestId, '/results'), {
@@ -153,5 +211,19 @@ export const organizerJudgingService = {
 
   unpublish: (contestId: string) => request<void>(contestPath(contestId, '/results'), { method: 'DELETE' }),
 
-  getResults: (contestId: string) => request<PublishedResult[]>(contestPath(contestId, '/results')),
+  getResults: async (contestId: string): Promise<PublishedResult[]> => {
+    const rows = await request<PublishedResult[]>(contestPath(contestId, '/results'));
+    return rows.map((row) => ({
+      ...row,
+      imageUrl: resolveJudgingAssetUrl(row.imageUrl) ?? null,
+    }));
+  },
+
+  getAwardArchive: async (): Promise<AwardArchiveRecord[]> => {
+    const items = await request<AwardArchiveRecord[]>('/results/awards');
+    return items.map((item) => ({
+      ...item,
+      imageUrl: resolveJudgingAssetUrl(item.imageUrl) ?? null,
+    }));
+  },
 };

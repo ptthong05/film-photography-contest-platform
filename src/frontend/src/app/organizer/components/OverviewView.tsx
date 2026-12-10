@@ -70,7 +70,7 @@ export function OverviewView({ onNavigate }: OrganizerViewProps) {
         <div className="space-y-5">
           {contests.data[0] && (
             <article className="group relative min-h-64 overflow-hidden rounded-2xl bg-[#0B356B] shadow-sm">
-              <ContestCover title={contests.data[0].name || "Cuộc thi nổi bật"} seed={0} className="absolute inset-0 h-full w-full transition-transform duration-700 group-hover:scale-105" />
+              <ContestCover title={contests.data[0].name || "Cuộc thi nổi bật"} seed={0} imageUrl={contests.data[0].image} className="absolute inset-0 h-full w-full transition-transform duration-700 group-hover:scale-105" />
               <div className="absolute inset-0 bg-gradient-to-r from-slate-950/85 via-slate-950/45 to-transparent" />
               <div className="relative flex min-h-64 flex-col items-start justify-end gap-4 p-6 text-white sm:p-9">
                 <StatusBadge {...CONTEST_STATUS[contests.data[0].status || "ONGOING"]} />
@@ -94,7 +94,7 @@ export function OverviewView({ onNavigate }: OrganizerViewProps) {
             {contests.data.slice(1).map((contest, index) => (
               <article key={contest.id} className="group flex h-full flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition hover:-translate-y-0.5 hover:shadow-md">
                 <div className="relative">
-                  <ContestCover title={contest.name || "Cuộc thi"} seed={index} className="h-48 w-full transition-transform duration-500 group-hover:scale-105" />
+                  <ContestCover title={contest.name || "Cuộc thi"} seed={index} imageUrl={contest.image} className="h-48 w-full transition-transform duration-500 group-hover:scale-105" />
                   <div className="absolute left-3 top-3">
                     <StatusBadge {...CONTEST_STATUS[contest.status || "ONGOING"]} />
                   </div>

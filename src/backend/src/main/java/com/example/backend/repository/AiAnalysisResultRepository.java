@@ -12,6 +12,7 @@ import com.example.backend.enums.AiAnalysisStatus;
 import com.example.backend.dto.AdminAiContestAnalyticsResponse;
 
 public interface AiAnalysisResultRepository extends JpaRepository<AiAnalysisResult, String> {
+    List<AiAnalysisResult> findByPerceptualHashIsNotNull();
     List<AiAnalysisResult> findByContestIdAndPerceptualHashIsNotNull(String contestId);
     Optional<AiAnalysisResult> findTopBySubmissionIdOrderByCheckedAtDesc(String submissionId);
     long countByStatus(AiAnalysisStatus status);

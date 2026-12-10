@@ -1,19 +1,29 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
-  FileText, CheckCircle2, AlertTriangle, Clock, Eye,
-  ArrowLeft, Cpu, Disc, Award, Sparkles, AlertCircle, X, MapPin, Camera, Sliders, ShieldCheck, Layers, EyeOff, Printer, Edit3, Trash2, Plus, RotateCcw
+  FileText, ArrowLeft, Cpu, Disc, Sparkles, AlertCircle, Camera, Edit3, Trash2, AlertTriangle, Eye
 } from 'lucide-react';
+import {
+  submissionService,
+  type BackendSubmissionResponse,
+  type VerificationEventItem,
+} from '../../../services/submissionService';
+import { authService } from '../../../services/authService';
+import { API_BASE_URL } from '../../../services/apiConfig';
+import { participantStorageKey } from '../../../utils/participantStorage';
 
 export interface EntryDetail {
   id: string;
   contestId: string;
   contestTitle?: string;
+  category?: string;
+  frameId?: string | null;
   title: string;
   description: string;
   photoUrl: string;
   submittedAt: string;
   status: 'Đang chờ duyệt' | 'Đã duyệt' | 'Từ chối' | 'Đã chấm' | 'Đã xóa' | string;
   rejectReason?: string;
+  isFromApi?: boolean;
   aiAnalysis?: {
     summary: string;
     grainQuality: string;
@@ -22,14 +32,58 @@ export interface EntryDetail {
     recommendation: string;
   };
   filmBrand?: string;
+  filmStock?: string;
   iso?: number | string;
   cameraBody?: string;
   lens?: string;
+  filmFormat?: string;
+  frameNumber?: string;
+  shootingDate?: string;
   shutterSpeed?: string;
   aperture?: string;
   focalLength?: string;
   shootingLocation?: string;
   developingLab?: string;
+  scanSpec?: string;
+}
+
+function resolveAssetUrl(url?: string | null): string {
+  if (!url) return 'https://images.unsplash.com/photo-1514565131-fce0801e5785?auto=format&fit=crop&w=800&q=80';
+  if (url.startsWith('/api/')) {
+    const origin = API_BASE_URL.replace(/\/api\/?$/, '');
+    return `${origin}${url}`;
+  }
+  return url;
+}
+
+function mapApiSubmissionToEntry(item: BackendSubmissionResponse): EntryDetail {
+  const status: EntryDetail['status'] =
+    item.status === 'VERIFIED' ? 'Đã duyệt' : item.status === 'REJECTED' ? 'Từ chối' : 'Đang chờ duyệt';
+  return {
+    id: item.id,
+    contestId: item.contestId,
+    contestTitle: item.contestTitle || `Cuộc thi #${item.contestId}`,
+    category: item.category || 'Đời sống',
+    frameId: item.frameId,
+    title: item.title,
+    description: item.description || '',
+    photoUrl: resolveAssetUrl(item.imageUrls?.[0] || item.thumbnailUrls?.[0]),
+    submittedAt: item.submittedAt ? item.submittedAt.slice(0, 10) : new Date().toISOString().slice(0, 10),
+    status,
+    rejectReason: item.rejectionReason || undefined,
+    isFromApi: true,
+    filmBrand: item.metadata?.filmBrand || '',
+    filmStock: item.metadata?.filmStock || '',
+    iso: item.metadata?.iso ?? 400,
+    cameraBody: item.metadata?.camera || '',
+    lens: item.metadata?.lens || '',
+    filmFormat: item.metadata?.filmFormat || '35mm',
+    frameNumber: item.metadata?.frameNumber || '1',
+    shootingDate: item.metadata?.shootingDate || '',
+    shootingLocation: item.metadata?.shootingLocation || '',
+    developingLab: item.metadata?.developingLab || '',
+    scanSpec: item.metadata?.scanSpec || '',
+  };
 }
 
 const INITIAL_ENTRIES: EntryDetail[] = [
@@ -75,138 +129,199 @@ const INITIAL_ENTRIES: EntryDetail[] = [
 
 export function MyEntriesList() {
   const [entries, setEntries] = useState<EntryDetail[]>([]);
-  const [trashEntries, setTrashEntries] = useState<EntryDetail[]>([]);
+  const [isApiSynced, setIsApiSynced] = useState<boolean>(false);
 
   const [selectedEntry, setSelectedEntry] = useState<EntryDetail | null>(null);
+  const [verificationHistory, setVerificationHistory] = useState<VerificationEventItem[]>([]);
   const [editingEntry, setEditingEntry] = useState<EntryDetail | null>(null);
+  const [editFile, setEditFile] = useState<File | null>(null);
+  const [editError, setEditError] = useState<string | null>(null);
+  const [isSavingEdit, setIsSavingEdit] = useState<boolean>(false);
   const [deleteId, setDeleteId] = useState<string | null>(null);
 
-  const [filterTab, setFilterTab] = useState<'Tất cả' | 'Đang chờ duyệt' | 'Đã duyệt / Đã chấm' | 'Từ chối' | 'Lịch sử xóa'>('Tất cả');
+  const [filterTab, setFilterTab] = useState<'Tất cả' | 'Đang chờ duyệt' | 'Đã duyệt / Đã chấm' | 'Từ chối'>('Tất cả');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const syncCountToDashboard = (currentEntries: EntryDetail[]) => {
-    localStorage.setItem('participant_total_entries_count', currentEntries.length.toString());
+    localStorage.setItem(participantStorageKey('participant_total_entries_count'), currentEntries.length.toString());
     window.dispatchEvent(new Event('storage'));
   };
 
-  const loadEntries = () => {
+  const loadEntries = useCallback(async () => {
     try {
-      const savedTrash = localStorage.getItem('participant_trash_entries');
-      const trashList: EntryDetail[] = savedTrash ? JSON.parse(savedTrash) : [];
-      setTrashEntries(trashList);
+      localStorage.removeItem(participantStorageKey('participant_trash_entries'));
 
-      const savedEntries = localStorage.getItem('participant_entries');
+      if (authService.getToken()) {
+        try {
+          const apiList = await submissionService.getMySubmissionsRaw();
+          const mapped = apiList.map(mapApiSubmissionToEntry);
+          setIsApiSynced(true);
+          setEntries(mapped);
+          syncCountToDashboard(mapped);
+          return;
+        } catch {
+          setIsApiSynced(false);
+        }
+      }
+
+      const entriesKey = participantStorageKey('participant_entries');
+      const savedEntries = localStorage.getItem(entriesKey);
       if (savedEntries) {
         const parsed: EntryDetail[] = JSON.parse(savedEntries);
         setEntries(parsed);
         syncCountToDashboard(parsed);
+      } else if (authService.getCurrentUser()) {
+        // Tài khoản đã đăng nhập chưa nộp bài nào -> hiển thị rỗng (không nạp bài mẫu)
+        setEntries([]);
+        syncCountToDashboard([]);
       } else {
-        const trashIds = trashList.map(t => t.id);
-        const initialFiltered = INITIAL_ENTRIES.filter(item => !trashIds.includes(item.id));
-        setEntries(initialFiltered);
-        localStorage.setItem('participant_entries', JSON.stringify(initialFiltered));
-        syncCountToDashboard(initialFiltered);
+        setEntries(INITIAL_ENTRIES);
+        localStorage.setItem(entriesKey, JSON.stringify(INITIAL_ENTRIES));
+        syncCountToDashboard(INITIAL_ENTRIES);
       }
-    } catch (err) {
-      console.error(err);
+    } catch {
+      // ignore storage fallback error
     }
-  };
+  }, []);
 
   useEffect(() => {
-    loadEntries();
-    window.addEventListener('filmcontest:submissions-updated', loadEntries);
-    window.addEventListener('entrySubmitted', loadEntries);
-    window.addEventListener('storage', loadEntries);
-    return () => {
-      window.removeEventListener('filmcontest:submissions-updated', loadEntries);
-      window.removeEventListener('entrySubmitted', loadEntries);
-      window.removeEventListener('storage', loadEntries);
+    void loadEntries();
+    const onRefresh = () => {
+      void loadEntries();
     };
-  }, []);
+    window.addEventListener('authChanged', onRefresh);
+    window.addEventListener('filmcontest:submissions-updated', onRefresh);
+    window.addEventListener('entrySubmitted', onRefresh);
+    window.addEventListener('storage', onRefresh);
+    return () => {
+      window.removeEventListener('authChanged', onRefresh);
+      window.removeEventListener('filmcontest:submissions-updated', onRefresh);
+      window.removeEventListener('entrySubmitted', onRefresh);
+      window.removeEventListener('storage', onRefresh);
+    };
+  }, [loadEntries]);
+
+  useEffect(() => {
+    if (!selectedEntry?.isFromApi) {
+      setVerificationHistory([]);
+      return;
+    }
+    void submissionService
+      .getVerificationHistory(selectedEntry.id)
+      .then(setVerificationHistory)
+      .catch(() => setVerificationHistory([]));
+  }, [selectedEntry]);
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
     setTimeout(() => setToastMessage(null), 3000);
   };
 
-  const handleSaveFullEdit = (e: React.FormEvent) => {
+  const handleSaveFullEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingEntry) return;
+    setEditError(null);
 
     if (editingEntry.status !== 'Đang chờ duyệt' && editingEntry.status !== 'Chờ duyệt') {
-      alert('Bài dự thi đã được Ban tổ chức phê duyệt hoặc chấm điểm, không thể thay đổi thông tin!');
-      setEditingEntry(null);
+      setEditError('Bài dự thi đã được Ban tổ chức phê duyệt hoặc từ chối, không thể thay đổi thông tin!');
+      return;
+    }
+
+    if (editingEntry.isFromApi && authService.getToken()) {
+      setIsSavingEdit(true);
+      const formData = new FormData();
+      formData.append('contestId', editingEntry.contestId);
+      formData.append('title', (editingEntry.title || '').trim());
+      if (editingEntry.description) formData.append('description', editingEntry.description);
+      formData.append('category', editingEntry.category || 'Đời sống');
+      if (editingEntry.frameId) formData.append('frameId', editingEntry.frameId);
+      formData.append('filmBrand', (editingEntry.filmBrand || 'Kodak').trim());
+      formData.append('filmStock', (editingEntry.filmStock || editingEntry.filmBrand || 'Kodak Portra 400').trim());
+      formData.append('iso', String(Math.max(1, Number(editingEntry.iso) || 400)));
+      formData.append('camera', (editingEntry.cameraBody || 'Nikon FM2').trim());
+      formData.append('lens', (editingEntry.lens || '50mm f/1.8').trim());
+      formData.append('format', (editingEntry.filmFormat || '35mm').trim());
+      formData.append('frameNumber', String(Math.max(1, Number(editingEntry.frameNumber) || 1)));
+      if (editingEntry.shootingDate) formData.append('shootingDate', editingEntry.shootingDate);
+      formData.append('shootingLocation', (editingEntry.shootingLocation || 'Việt Nam').trim());
+      formData.append('developingLab', (editingEntry.developingLab || 'Lab 35').trim());
+      formData.append('scanningSpecs', (editingEntry.scanSpec || 'Noritsu HS-1800').trim());
+      if (editFile) {
+        formData.append('file', editFile);
+      }
+
+      try {
+        const updatedItem = await submissionService.updateMySubmission(editingEntry.id, formData);
+        const mapped = mapApiSubmissionToEntry(updatedItem);
+        const updatedList = entries.map((item) => (item.id === editingEntry.id ? mapped : item));
+        setEntries(updatedList);
+        syncCountToDashboard(updatedList);
+        setEditingEntry(null);
+        setEditFile(null);
+        setIsSavingEdit(false);
+        showToast('Đã cập nhật bài dự thi lên CSDL thành công!');
+      } catch (err) {
+        setEditError(err instanceof Error ? err.message : 'Không thể cập nhật bài dự thi.');
+        setIsSavingEdit(false);
+      }
       return;
     }
 
     const updated = entries.map(item => item.id === editingEntry.id ? editingEntry : item);
     setEntries(updated);
-    localStorage.setItem('participant_entries', JSON.stringify(updated));
+    localStorage.setItem(participantStorageKey('participant_entries'), JSON.stringify(updated));
     syncCountToDashboard(updated);
     window.dispatchEvent(new Event('filmcontest:submissions-updated'));
     window.dispatchEvent(new Event('storage'));
     setEditingEntry(null);
+    setEditFile(null);
     showToast('Đã lưu và cập nhật toàn bộ thông tin bài dự thi thành công!');
   };
 
-  const handleDeleteEntry = (id: string) => {
+  const handleDeleteEntry = async (id: string) => {
     const itemToDelete = entries.find(item => item.id === id);
     if (!itemToDelete) return;
 
+    if (itemToDelete.isFromApi && authService.getToken()) {
+      try {
+        await submissionService.deleteMySubmission(id);
+        const remaining = entries.filter(item => item.id !== id);
+        setEntries(remaining);
+        syncCountToDashboard(remaining);
+        window.dispatchEvent(new Event('entrySubmitted'));
+        window.dispatchEvent(new Event('filmcontest:submissions-updated'));
+        setDeleteId(null);
+        showToast('Đã xóa bài dự thi thành công! Bạn có thể nộp lại bài mới cho cuộc thi này.');
+      } catch (err) {
+        setDeleteId(null);
+        showToast(err instanceof Error ? err.message : 'Không thể xóa bài dự thi này.');
+      }
+      return;
+    }
+
     const updatedEntries = entries.filter(item => item.id !== id);
-    const updatedTrash = [itemToDelete, ...trashEntries];
-
     setEntries(updatedEntries);
-    setTrashEntries(updatedTrash);
-
-    localStorage.setItem('participant_entries', JSON.stringify(updatedEntries));
-    localStorage.setItem('participant_trash_entries', JSON.stringify(updatedTrash));
+    localStorage.setItem(participantStorageKey('participant_entries'), JSON.stringify(updatedEntries));
     syncCountToDashboard(updatedEntries);
+    window.dispatchEvent(new Event('entrySubmitted'));
+    window.dispatchEvent(new Event('filmcontest:submissions-updated'));
 
     setDeleteId(null);
-    showToast('Đã chuyển bài dự thi vào Lịch sử xóa (Thùng rác)!');
-  };
-
-  const handleRestoreEntry = (id: string) => {
-    const itemToRestore = trashEntries.find(item => item.id === id);
-    if (!itemToRestore) return;
-
-    const updatedTrash = trashEntries.filter(item => item.id !== id);
-    const updatedEntries = [itemToRestore, ...entries];
-
-    setTrashEntries(updatedTrash);
-    setEntries(updatedEntries);
-
-    localStorage.setItem('participant_trash_entries', JSON.stringify(updatedTrash));
-    localStorage.setItem('participant_entries', JSON.stringify(updatedEntries));
-    syncCountToDashboard(updatedEntries);
-
-    showToast('Đã khôi phục bài dự thi thành công!');
-  };
-
-  const handlePermanentDelete = (id: string) => {
-    const updatedTrash = trashEntries.filter(item => item.id !== id);
-    setTrashEntries(updatedTrash);
-    localStorage.setItem('participant_trash_entries', JSON.stringify(updatedTrash));
-    setDeleteId(null);
-    showToast('Đã xóa vĩnh viễn bài dự thi!');
+    showToast('Đã xóa bài dự thi thành công! Bạn có thể nộp lại bài mới cho cuộc thi này.');
   };
 
   const countAll = entries.length;
   const countPending = entries.filter(e => e.status === 'Đang chờ duyệt').length;
   const countApproved = entries.filter(e => e.status === 'Đã duyệt' || e.status === 'Đã chấm').length;
   const countRejected = entries.filter(e => e.status === 'Từ chối').length;
-  const countTrash = trashEntries.length;
 
-  const filteredEntries = filterTab === 'Lịch sử xóa'
-    ? trashEntries
-    : entries.filter(item => {
-        if (filterTab === 'Tất cả') return true;
-        if (filterTab === 'Đang chờ duyệt') return item.status === 'Đang chờ duyệt';
-        if (filterTab === 'Đã duyệt / Đã chấm') return item.status === 'Đã duyệt' || item.status === 'Đã chấm';
-        if (filterTab === 'Từ chối') return item.status === 'Từ chối';
-        return true;
-      });
+  const filteredEntries = entries.filter(item => {
+    if (filterTab === 'Tất cả') return true;
+    if (filterTab === 'Đang chờ duyệt') return item.status === 'Đang chờ duyệt';
+    if (filterTab === 'Đã duyệt / Đã chấm') return item.status === 'Đã duyệt' || item.status === 'Đã chấm';
+    if (filterTab === 'Từ chối') return item.status === 'Từ chối';
+    return true;
+  });
 
   if (editingEntry) {
     return (
@@ -221,18 +336,25 @@ export function MyEntriesList() {
         <div className="flex items-center justify-between border-b border-slate-200 pb-4">
           <button
             type="button"
-            onClick={() => setEditingEntry(null)}
+            onClick={() => { setEditingEntry(null); setEditFile(null); setEditError(null); }}
             className="flex items-center gap-2 px-6 py-3.5 bg-white hover:bg-slate-100 text-slate-800 font-extrabold rounded-2xl border border-slate-200 text-xs transition cursor-pointer shadow-sm active:scale-95"
           >
             <ArrowLeft className="w-4 h-4" /> Hủy bỏ & Quay lại
           </button>
           <button
             type="submit"
-            className="px-8 py-3.5 bg-indigo-600 hover:bg-indigo-700 text-white font-black text-xs rounded-2xl shadow-lg transition cursor-pointer active:scale-95"
+            disabled={isSavingEdit}
+            className="px-8 py-3.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white font-black text-xs rounded-2xl shadow-lg transition cursor-pointer active:scale-95"
           >
-            Lưu Tất Cả Thay Đổi
+            {isSavingEdit ? 'Đang lưu...' : 'Lưu Tất Cả Thay Đổi'}
           </button>
         </div>
+
+        {editError && (
+          <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-800">
+            {editError}
+          </div>
+        )}
 
         <div className="bg-white p-8 md:p-10 rounded-3xl border border-slate-200/90 shadow-sm space-y-4">
           <span className="text-xs font-black text-indigo-600 uppercase tracking-widest bg-indigo-50 px-3.5 py-1.5 rounded-full inline-block border border-indigo-200">
@@ -270,11 +392,12 @@ export function MyEntriesList() {
                   onChange={(e) => {
                     if (e.target.files && e.target.files[0]) {
                       const file = e.target.files[0];
+                      setEditFile(file);
                       const reader = new FileReader();
                       reader.onload = (uploadEvent) => {
                         if (uploadEvent.target?.result) {
                           setEditingEntry({ ...editingEntry, photoUrl: uploadEvent.target.result as string });
-                          showToast('Đã thay đổi ảnh mới thành công!');
+                          showToast('Đã chọn ảnh mới để cập nhật!');
                         }
                       };
                       reader.readAsDataURL(file);
@@ -308,19 +431,62 @@ export function MyEntriesList() {
               </div>
 
               <div className="max-h-[620px] overflow-y-auto pr-2 space-y-4 custom-scrollbar">
-                <div className="bg-slate-50 p-5 rounded-2xl border border-slate-200 space-y-1.5 shadow-sm">
-                  <label className="text-slate-400 text-xs uppercase font-black tracking-wider">1. Loại Phim (Film Stock) & ISO</label>
-                  <input
-                    type="text"
-                    value={editingEntry.filmBrand || ''}
-                    onChange={(e) => setEditingEntry({ ...editingEntry, filmBrand: e.target.value })}
-                    className="w-full font-black text-slate-900 text-base bg-white px-4 py-3 rounded-xl border border-slate-200 focus:outline-none focus:border-indigo-600"
-                  />
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200 space-y-1.5">
+                    <label className="text-slate-400 text-xs uppercase font-black tracking-wider">Hãng phim (Film Brand)</label>
+                    <input
+                      type="text"
+                      value={editingEntry.filmBrand || ''}
+                      onChange={(e) => setEditingEntry({ ...editingEntry, filmBrand: e.target.value })}
+                      className="w-full font-extrabold text-slate-900 text-sm bg-white px-4 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:border-indigo-600"
+                    />
+                  </div>
+                  <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200 space-y-1.5">
+                    <label className="text-slate-400 text-xs uppercase font-black tracking-wider">Loại phim (Film Stock)</label>
+                    <input
+                      type="text"
+                      value={editingEntry.filmStock || ''}
+                      onChange={(e) => setEditingEntry({ ...editingEntry, filmStock: e.target.value })}
+                      className="w-full font-extrabold text-slate-900 text-sm bg-white px-4 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:border-indigo-600"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200 space-y-1.5">
+                    <label className="text-slate-400 text-xs uppercase font-black tracking-wider">ISO</label>
+                    <input
+                      type="number"
+                      min={1}
+                      value={editingEntry.iso || 400}
+                      onChange={(e) => setEditingEntry({ ...editingEntry, iso: e.target.value })}
+                      className="w-full font-extrabold text-slate-800 text-sm bg-white px-4 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:border-indigo-600"
+                    />
+                  </div>
+                  <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200 space-y-1.5">
+                    <label className="text-slate-400 text-xs uppercase font-black tracking-wider">Khổ phim (Format)</label>
+                    <input
+                      type="text"
+                      value={editingEntry.filmFormat || '35mm'}
+                      onChange={(e) => setEditingEntry({ ...editingEntry, filmFormat: e.target.value })}
+                      className="w-full font-extrabold text-slate-800 text-sm bg-white px-4 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:border-indigo-600"
+                    />
+                  </div>
+                  <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200 space-y-1.5">
+                    <label className="text-slate-400 text-xs uppercase font-black tracking-wider">Số Frame</label>
+                    <input
+                      type="number"
+                      min={1}
+                      value={editingEntry.frameNumber || '1'}
+                      onChange={(e) => setEditingEntry({ ...editingEntry, frameNumber: e.target.value })}
+                      className="w-full font-extrabold text-slate-800 text-sm bg-white px-4 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:border-indigo-600"
+                    />
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div className="bg-slate-50 p-4.5 rounded-2xl border border-slate-200 space-y-1.5">
-                    <label className="text-slate-400 text-xs uppercase font-black tracking-wider">2. Thân Máy (Body)</label>
+                    <label className="text-slate-400 text-xs uppercase font-black tracking-wider">Thân Máy (Body)</label>
                     <input
                       type="text"
                       value={editingEntry.cameraBody || ''}
@@ -329,7 +495,7 @@ export function MyEntriesList() {
                     />
                   </div>
                   <div className="bg-slate-50 p-4.5 rounded-2xl border border-slate-200 space-y-1.5">
-                    <label className="text-slate-400 text-xs uppercase font-black tracking-wider">3. Ống Kính (Lens)</label>
+                    <label className="text-slate-400 text-xs uppercase font-black tracking-wider">Ống Kính (Lens)</label>
                     <input
                       type="text"
                       value={editingEntry.lens || ''}
@@ -339,8 +505,29 @@ export function MyEntriesList() {
                   </div>
                 </div>
 
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200 space-y-1.5">
+                    <label className="text-slate-400 text-xs uppercase font-black tracking-wider">Lab tráng phim</label>
+                    <input
+                      type="text"
+                      value={editingEntry.developingLab || ''}
+                      onChange={(e) => setEditingEntry({ ...editingEntry, developingLab: e.target.value })}
+                      className="w-full font-extrabold text-slate-800 text-sm bg-white px-4 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:border-indigo-600"
+                    />
+                  </div>
+                  <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200 space-y-1.5">
+                    <label className="text-slate-400 text-xs uppercase font-black tracking-wider">Thông số Scan</label>
+                    <input
+                      type="text"
+                      value={editingEntry.scanSpec || ''}
+                      onChange={(e) => setEditingEntry({ ...editingEntry, scanSpec: e.target.value })}
+                      className="w-full font-extrabold text-slate-800 text-sm bg-white px-4 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:border-indigo-600"
+                    />
+                  </div>
+                </div>
+
                 <div className="bg-slate-50 p-5 rounded-2xl border border-slate-200 space-y-1.5">
-                  <label className="text-slate-400 text-xs uppercase font-black tracking-wider">4. Địa điểm bấm máy</label>
+                  <label className="text-slate-400 text-xs uppercase font-black tracking-wider">Địa điểm bấm máy</label>
                   <input
                     type="text"
                     value={editingEntry.shootingLocation || ''}
@@ -451,19 +638,43 @@ export function MyEntriesList() {
               </h3>
               <div className="space-y-4">
                 <div className="bg-slate-50 p-5 rounded-2xl border border-slate-200 space-y-1">
-                  <p className="text-slate-400 text-xs uppercase font-black">Loại Phim (Film Stock)</p>
-                  <p className="font-black text-slate-900 text-base">{selectedEntry.filmBrand || 'Fujifilm C200'}</p>
+                  <p className="text-slate-400 text-xs uppercase font-black">Hãng & Loại Phim</p>
+                  <p className="font-black text-slate-900 text-base">
+                    {[selectedEntry.filmBrand, selectedEntry.filmStock].filter(Boolean).join(' · ') || 'Kodak Portra 400'}
+                    {selectedEntry.iso ? ` (ISO ${selectedEntry.iso})` : ''}
+                  </p>
                 </div>
                 <div className="grid grid-cols-2 gap-4">
                   <div className="bg-slate-50 p-4.5 rounded-2xl border border-slate-200">
                     <p className="text-slate-400 text-xs uppercase font-black">Thân Máy (Body)</p>
-                    <p className="font-extrabold text-slate-800 text-sm mt-1">{selectedEntry.cameraBody || 'Nikon FM2'}</p>
+                    <p className="font-extrabold text-slate-800 text-sm mt-1">{selectedEntry.cameraBody || '—'}</p>
                   </div>
                   <div className="bg-slate-50 p-4.5 rounded-2xl border border-slate-200">
                     <p className="text-slate-400 text-xs uppercase font-black">Ống Kính (Lens)</p>
-                    <p className="font-extrabold text-slate-800 text-sm mt-1">{selectedEntry.lens || '35mm'}</p>
+                    <p className="font-extrabold text-slate-800 text-sm mt-1">{selectedEntry.lens || '—'}</p>
+                  </div>
+                  <div className="bg-slate-50 p-4.5 rounded-2xl border border-slate-200">
+                    <p className="text-slate-400 text-xs uppercase font-black">Khổ phim & Frame</p>
+                    <p className="font-extrabold text-slate-800 text-sm mt-1">{selectedEntry.filmFormat || '35mm'} · Frame #{selectedEntry.frameNumber || '1'}</p>
+                  </div>
+                  <div className="bg-slate-50 p-4.5 rounded-2xl border border-slate-200">
+                    <p className="text-slate-400 text-xs uppercase font-black">Lab & Scan</p>
+                    <p className="font-extrabold text-slate-800 text-sm mt-1">{selectedEntry.developingLab || '—'} {selectedEntry.scanSpec ? `(${selectedEntry.scanSpec})` : ''}</p>
                   </div>
                 </div>
+                {verificationHistory.length > 0 && (
+                  <div className="bg-blue-50/60 p-4 rounded-2xl border border-blue-200 space-y-2">
+                    <p className="text-xs font-black text-blue-800 uppercase">Lịch sử xác minh & Kiểm duyệt</p>
+                    <ul className="space-y-1.5 text-xs text-slate-700">
+                      {verificationHistory.map((ev) => (
+                        <li key={ev.id} className="flex items-start justify-between gap-2 bg-white px-3 py-2 rounded-lg border border-blue-100">
+                          <span><strong>{ev.action}</strong>{ev.reason ? `: ${ev.reason}` : ''}</span>
+                          <span className="text-slate-400 shrink-0">{ev.createdAt ? ev.createdAt.slice(0, 10) : ''}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
               </div>
             </div>
           </div>
@@ -481,7 +692,7 @@ export function MyEntriesList() {
         </div>
       )}
 
-      {/* Banner xác nhận xóa inline (Không popup modal ở giữa) */}
+      {/* Hộp xác nhận xóa bài dự thi */}
       {deleteId && (
         <div className="bg-rose-50 border border-rose-200 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 animate-fade-in shadow-sm">
           <div className="flex items-center gap-3">
@@ -489,9 +700,9 @@ export function MyEntriesList() {
               <Trash2 className="w-5 h-5" />
             </div>
             <div>
-              <h4 className="text-sm font-bold text-rose-900">Xác nhận xóa bài dự thi?</h4>
+              <h4 className="text-sm font-bold text-rose-900">Bạn có chắc chắn muốn xóa bài dự thi này không?</h4>
               <p className="text-xs text-rose-700">
-                Bài dự thi sẽ được chuyển vào mục <strong>Lịch sử xóa (Thùng rác)</strong> và có thể khôi phục bất cứ lúc nào.
+                Bài dự thi sẽ bị xóa khỏi hệ thống và sau khi xóa bạn mới có thể nộp bài lại cho cuộc thi này.
               </p>
             </div>
           </div>
@@ -500,24 +711,29 @@ export function MyEntriesList() {
               onClick={() => setDeleteId(null)}
               className="px-4 py-2 bg-white hover:bg-slate-50 text-slate-700 font-semibold text-xs rounded-xl border border-slate-200 transition cursor-pointer"
             >
-              Hủy bỏ
+              Không
             </button>
             <button
-              onClick={() => handleDeleteEntry(deleteId)}
+              onClick={() => void handleDeleteEntry(deleteId)}
               className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs rounded-xl shadow-xs transition cursor-pointer"
             >
-              Chuyển vào thùng rác
+              Có, xóa bài
             </button>
           </div>
         </div>
       )}
 
       <div className="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200 shadow-sm space-y-1.5">
-        <span className="text-[11px] font-semibold text-blue-600 uppercase tracking-wider bg-blue-50 px-2.5 py-0.5 rounded-full border border-blue-200 inline-block">
-          ● PARTICIPANT PORTAL
-        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-[11px] font-semibold text-blue-600 uppercase tracking-wider bg-blue-50 px-2.5 py-0.5 rounded-full border border-blue-200 inline-block">
+            ● PARTICIPANT PORTAL
+          </span>
+          <span className={`text-[11px] font-medium px-2.5 py-0.5 rounded-full ${isApiSynced ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-slate-100 text-slate-600 border border-slate-200'}`}>
+            {isApiSynced ? '● Đã đồng bộ API & CSDL MySQL' : '○ Lưu cục bộ (chưa bật profile tv3)'}
+          </span>
+        </div>
         <h1 className="text-xl md:text-2xl font-bold text-[#0B356B] tracking-tight">Bài Dự Thi Của Tôi</h1>
-        <p className="text-xs sm:text-sm text-slate-500 leading-relaxed">Quản lý, theo dõi, xem chi tiết nguyên nhân từ chối và báo cáo AI phân tích ảnh</p>
+        <p className="text-xs sm:text-sm text-slate-500 leading-relaxed">Quản lý, theo dõi, xem chi tiết nguyên nhân từ chối và lịch sử kiểm duyệt bài thi</p>
       </div>
 
       <div className="bg-white p-3 sm:p-3.5 rounded-xl border border-slate-200 shadow-sm flex items-center gap-2 overflow-x-auto">
@@ -552,14 +768,6 @@ export function MyEntriesList() {
           }`}
         >
           Từ chối ({countRejected})
-        </button>
-        <button
-          onClick={() => setFilterTab('Lịch sử xóa')}
-          className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition whitespace-nowrap cursor-pointer flex items-center gap-1.5 ${
-            filterTab === 'Lịch sử xóa' ? 'bg-rose-600 text-white shadow-sm' : 'bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200'
-          }`}
-        >
-          <Trash2 className="w-3.5 h-3.5" /> Lịch sử xóa ({countTrash})
         </button>
       </div>
 

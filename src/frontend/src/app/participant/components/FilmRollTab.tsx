@@ -1,5 +1,8 @@
-import React, { useState, useEffect } from 'react';
-import { Plus, Disc, Camera, Sparkles, Edit3, Trash2, ArrowLeft, CheckCircle2, Clock, RotateCcw, AlertTriangle, Layers, Sliders, FileText } from 'lucide-react';
+import React, { useState, useEffect, useCallback } from 'react';
+import { Plus, Disc, Camera, Sparkles, Edit3, Trash2, ArrowLeft, CheckCircle2, Clock, RotateCcw, Layers, FileText } from 'lucide-react';
+import { filmRollService, type ApiFilmRoll, type ApiFrame } from '../../../services/filmRollService';
+import { authService } from '../../../services/authService';
+import { participantStorageKey } from '../../../utils/participantStorage';
 
 export interface FilmRollItem {
   id: string;
@@ -15,7 +18,35 @@ export interface FilmRollItem {
   status: 'Đang sử dụng' | 'Chưa dùng' | 'Đã dùng hết';
   usedFrameNumbers: number[];
   frameNotes?: Record<number, string>;
+  frameIds?: Record<number, string>;
   loadedDate?: string;
+}
+
+function deriveRollStatus(usedCount: number, totalFrames: number): FilmRollItem['status'] {
+  if (usedCount === 0) return 'Chưa dùng';
+  if (usedCount >= totalFrames) return 'Đã dùng hết';
+  return 'Đang sử dụng';
+}
+
+function mapApiRoll(api: ApiFilmRoll, prev?: FilmRollItem): FilmRollItem {
+  const usedNums = Array.isArray(api.usedFrameNumbers) ? [...api.usedFrameNumbers].sort((a, b) => a - b) : [];
+  return {
+    id: api.id,
+    code: api.code,
+    name: api.name,
+    brand: api.brand,
+    iso: api.iso,
+    format: api.format,
+    cameraBody: api.cameraBody,
+    lens: prev?.lens,
+    totalFrames: api.totalFrames,
+    usedFrames: usedNums.length,
+    status: deriveRollStatus(usedNums.length, api.totalFrames),
+    usedFrameNumbers: usedNums,
+    frameNotes: prev?.frameNotes || {},
+    frameIds: prev?.frameIds || {},
+    loadedDate: prev?.loadedDate || new Date().toLocaleDateString('vi-VN'),
+  };
 }
 
 const INITIAL_FILM_ROLLS: FilmRollItem[] = [
@@ -77,26 +108,30 @@ const INITIAL_FILM_ROLLS: FilmRollItem[] = [
 export function FilmRollTab() {
   const [rolls, setRolls] = useState<FilmRollItem[]>(() => {
     try {
-      const saved = localStorage.getItem('participant_film_rolls');
+      const saved = localStorage.getItem(participantStorageKey('participant_film_rolls'));
       if (saved) {
         const parsed: FilmRollItem[] = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) {
+        if (Array.isArray(parsed)) {
           return parsed.map((item) => ({
             ...item,
             usedFrameNumbers: Array.isArray(item.usedFrameNumbers) ? item.usedFrameNumbers : [],
-            frameNotes: item.frameNotes || {}
+            frameNotes: item.frameNotes || {},
+            frameIds: item.frameIds || {},
           }));
         }
       }
-    } catch (e) {
-      console.error(e);
+    } catch {
+      // ignore storage error
     }
-    return INITIAL_FILM_ROLLS;
+    return authService.getCurrentUser() ? [] : INITIAL_FILM_ROLLS;
   });
 
   const [selectedRollId, setSelectedRollId] = useState<string>(() => rolls[0]?.id || 'roll-001');
   const [selectedFrameNumber, setSelectedFrameNumber] = useState<number>(1);
   const [currentFrameNote, setCurrentFrameNote] = useState<string>('');
+  const [isApiSynced, setIsApiSynced] = useState<boolean>(false);
+  const [isSaving, setIsSaving] = useState<boolean>(false);
+  const [formError, setFormError] = useState<string | null>(null);
 
   // Page View Mode: LIST (danh sách), CREATE (trang thêm mới), EDIT (trang chỉnh sửa)
   const [viewMode, setViewMode] = useState<'LIST' | 'CREATE' | 'EDIT'>('LIST');
@@ -114,7 +149,69 @@ export function FilmRollTab() {
   const [formTotalFrames, setFormTotalFrames] = useState(36);
   const [formLoadedDate, setFormLoadedDate] = useState(() => new Date().toLocaleDateString('vi-VN'));
 
-  const selectedRoll = rolls.find(r => r.id === selectedRollId) || rolls[0] || INITIAL_FILM_ROLLS[0];
+  const selectedRoll = rolls.find(r => r.id === selectedRollId) || rolls[0];
+
+  const loadFramesForRoll = useCallback(async (rollId: string) => {
+    try {
+      const apiFrames: ApiFrame[] = await filmRollService.listFrames(rollId);
+      const frameIds: Record<number, string> = {};
+      const frameNotes: Record<number, string> = {};
+      const usedNums: number[] = [];
+      for (const f of apiFrames) {
+        usedNums.push(f.frameNumber);
+        frameIds[f.frameNumber] = f.id;
+        if (f.notes) frameNotes[f.frameNumber] = f.notes;
+      }
+      usedNums.sort((a, b) => a - b);
+      setRolls((prev) =>
+        prev.map((r) =>
+          r.id === rollId
+            ? {
+                ...r,
+                frameIds,
+                frameNotes,
+                usedFrameNumbers: usedNums,
+                usedFrames: usedNums.length,
+                status: deriveRollStatus(usedNums.length, r.totalFrames),
+              }
+            : r,
+        ),
+      );
+    } catch {
+      // Giữ trạng thái hiện tại nếu frame API chưa khả dụng
+    }
+  }, []);
+
+  const loadRollsFromApi = useCallback(async () => {
+    if (!authService.getToken()) return;
+    try {
+      const apiRolls = await filmRollService.listRolls();
+      setIsApiSynced(true);
+      setRolls((prev) => {
+        const mapped = apiRolls.map((api) => mapApiRoll(api, prev.find((p) => p.id === api.id)));
+        if (mapped.length > 0 && !mapped.some((r) => r.id === selectedRollId)) {
+          setSelectedRollId(mapped[0].id);
+        }
+        return mapped;
+      });
+      if (apiRolls.length > 0) {
+        const targetId = apiRolls.some((r) => r.id === selectedRollId) ? selectedRollId : apiRolls[0].id;
+        void loadFramesForRoll(targetId);
+      }
+    } catch {
+      setIsApiSynced(false);
+    }
+  }, [loadFramesForRoll, selectedRollId]);
+
+  useEffect(() => {
+    void loadRollsFromApi();
+  }, [loadRollsFromApi]);
+
+  useEffect(() => {
+    if (isApiSynced && selectedRollId) {
+      void loadFramesForRoll(selectedRollId);
+    }
+  }, [isApiSynced, selectedRollId, loadFramesForRoll]);
 
   // Khi chuyển roll hoặc chọn frame, load note của frame đó
   useEffect(() => {
@@ -126,9 +223,10 @@ export function FilmRollTab() {
 
   useEffect(() => {
     try {
-      localStorage.setItem('participant_film_rolls', JSON.stringify(rolls));
-    } catch (e) {
-      console.error(e);
+      localStorage.setItem(participantStorageKey('participant_film_rolls'), JSON.stringify(rolls));
+      window.dispatchEvent(new Event('filmcontest:rolls-updated'));
+    } catch {
+      // ignore storage quota errors
     }
   }, [rolls]);
 
@@ -147,6 +245,7 @@ export function FilmRollTab() {
     setFormTotalFrames(36);
     setFormLoadedDate(new Date().toLocaleDateString('vi-VN'));
     setEditingRoll(null);
+    setFormError(null);
     setViewMode('CREATE');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -162,22 +261,56 @@ export function FilmRollTab() {
     setFormLens(roll.lens || '');
     setFormTotalFrames(roll.totalFrames);
     setFormLoadedDate(roll.loadedDate || new Date().toLocaleDateString('vi-VN'));
+    setFormError(null);
     setViewMode('EDIT');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const handleSaveRoll = (e: React.FormEvent) => {
+  const handleSaveRoll = async (e: React.FormEvent) => {
     e.preventDefault();
+    setFormError(null);
+    setIsSaving(true);
+    const payload = {
+      name: formName.trim(),
+      brand: formBrand.trim(),
+      iso: Number(formIso),
+      format: formFormat.trim(),
+      cameraBody: formCamera.trim(),
+      totalFrames: Number(formTotalFrames),
+      usedFrameNumbers: editingRoll ? editingRoll.usedFrameNumbers : [],
+    };
+
+    if (isApiSynced && authService.getToken()) {
+      try {
+        if (editingRoll) {
+          const saved = await filmRollService.updateRoll(editingRoll.id, payload);
+          const mapped = { ...mapApiRoll(saved, editingRoll), lens: formLens, loadedDate: formLoadedDate };
+          setRolls((prev) => prev.map((r) => (r.id === editingRoll.id ? mapped : r)));
+          setViewMode('LIST');
+          showToast(`Đã cập nhật cuộn phim ${mapped.code} vào CSDL thành công!`);
+        } else {
+          const saved = await filmRollService.createRoll(payload);
+          const mapped = { ...mapApiRoll(saved), lens: formLens, loadedDate: formLoadedDate };
+          setRolls((prev) => [mapped, ...prev]);
+          setSelectedRollId(mapped.id);
+          setSelectedFrameNumber(1);
+          setViewMode('LIST');
+          showToast(`Đã khai báo thành công cuộn phim ${mapped.code} - ${mapped.name}!`);
+        }
+        setIsSaving(false);
+        return;
+      } catch (err) {
+        setFormError(err instanceof Error ? err.message : 'Không thể lưu cuộn phim lên máy chủ.');
+        setIsSaving(false);
+        return;
+      }
+    }
+
     if (editingRoll) {
       const updated = rolls.map(r => {
         if (r.id === editingRoll.id) {
           const usedNums = Array.isArray(r.usedFrameNumbers) ? r.usedFrameNumbers : [];
-          const usedCount = usedNums.filter(n => n <= formTotalFrames).length;
-          let newStatus: FilmRollItem['status'] = r.status;
-          if (usedCount === 0) newStatus = 'Chưa dùng';
-          else if (usedCount >= formTotalFrames) newStatus = 'Đã dùng hết';
-          else newStatus = 'Đang sử dụng';
-
+          const filteredNums = usedNums.filter(n => n <= formTotalFrames);
           return {
             ...r,
             name: formName,
@@ -187,9 +320,9 @@ export function FilmRollTab() {
             cameraBody: formCamera,
             lens: formLens,
             totalFrames: Number(formTotalFrames),
-            usedFrames: usedCount,
-            status: newStatus,
-            usedFrameNumbers: usedNums.filter(n => n <= formTotalFrames),
+            usedFrames: filteredNums.length,
+            status: deriveRollStatus(filteredNums.length, formTotalFrames),
+            usedFrameNumbers: filteredNums,
             loadedDate: formLoadedDate
           };
         }
@@ -197,7 +330,7 @@ export function FilmRollTab() {
       });
       setRolls(updated);
       setViewMode('LIST');
-      showToast(`Đã cập nhật thông tin cuộn phim ${editingRoll.code} thành công!`);
+      showToast(`Đã cập nhật thông tin cuộn phim ${editingRoll.code}!`);
     } else {
       const newRoll: FilmRollItem = {
         id: `roll-${Date.now()}`,
@@ -213,6 +346,7 @@ export function FilmRollTab() {
         status: 'Chưa dùng',
         usedFrameNumbers: [],
         frameNotes: {},
+        frameIds: {},
         loadedDate: formLoadedDate
       };
 
@@ -221,8 +355,9 @@ export function FilmRollTab() {
       setSelectedRollId(newRoll.id);
       setSelectedFrameNumber(1);
       setViewMode('LIST');
-      showToast(`Đã khai báo thành công cuộn phim ${newRoll.code} - ${newRoll.name}!`);
+      showToast(`Đã khai báo cuộn phim ${newRoll.code} - ${newRoll.name}!`);
     }
+    setIsSaving(false);
   };
 
   const handleDeleteRoll = (id: string, e: React.MouseEvent) => {
@@ -230,8 +365,26 @@ export function FilmRollTab() {
     setDeleteConfirmId(id);
   };
 
-  const confirmDelete = () => {
+  const confirmDelete = async () => {
     if (!deleteConfirmId) return;
+    if (isApiSynced && authService.getToken()) {
+      try {
+        await filmRollService.deleteRoll(deleteConfirmId);
+        const remaining = rolls.filter(r => r.id !== deleteConfirmId);
+        setRolls(remaining);
+        if (selectedRollId === deleteConfirmId) {
+          setSelectedRollId(remaining[0]?.id || '');
+          setSelectedFrameNumber(1);
+        }
+        setDeleteConfirmId(null);
+        showToast('Đã xóa cuộn phim khỏi CSDL thành công!');
+      } catch (err) {
+        setDeleteConfirmId(null);
+        showToast(err instanceof Error ? err.message : 'Không thể xóa cuộn phim này.');
+      }
+      return;
+    }
+
     const remaining = rolls.filter(r => r.id !== deleteConfirmId);
     if (remaining.length === 0) {
       showToast('Cần giữ lại ít nhất một cuộn phim trong hệ thống!');
@@ -247,37 +400,74 @@ export function FilmRollTab() {
     showToast('Đã xóa cuộn phim khỏi hệ thống!');
   };
 
-  const toggleFrameUsage = (frameNum: number) => {
+  const toggleFrameUsage = async (frameNum: number) => {
     if (!selectedRoll) return;
+    const currentUsed = Array.isArray(selectedRoll.usedFrameNumbers) ? selectedRoll.usedFrameNumbers : [];
+    const isUsed = currentUsed.includes(frameNum);
+    const existingFrameId = selectedRoll.frameIds?.[frameNum];
+
+    if (isApiSynced && authService.getToken()) {
+      try {
+        if (isUsed && existingFrameId) {
+          await filmRollService.deleteFrame(selectedRoll.id, existingFrameId);
+          showToast(`Đã hủy frame #${String(frameNum).padStart(2, '0')} trên CSDL.`);
+        } else if (!isUsed) {
+          await filmRollService.createFrame(selectedRoll.id, {
+            frameNumber: frameNum,
+            notes: currentFrameNote || undefined,
+          });
+          showToast(`Đã ghi nhận Frame #${String(frameNum).padStart(2, '0')} vào CSDL!`);
+        }
+        await loadFramesForRoll(selectedRoll.id);
+        return;
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Không thể cập nhật trạng thái frame.');
+        return;
+      }
+    }
+
     setRolls(prevRolls => prevRolls.map(roll => {
       if (roll.id !== selectedRoll.id) return roll;
 
-      const currentUsed = Array.isArray(roll.usedFrameNumbers) ? roll.usedFrameNumbers : [];
-      const isUsed = currentUsed.includes(frameNum);
-      let updatedFrames = [...currentUsed];
-
-      if (isUsed) {
-        updatedFrames = updatedFrames.filter(n => n !== frameNum);
-      } else {
-        updatedFrames.push(frameNum);
-      }
-
-      const usedCount = updatedFrames.length;
-      let newStatus: FilmRollItem['status'] = 'Đang sử dụng';
-      if (usedCount === 0) newStatus = 'Chưa dùng';
-      if (usedCount >= roll.totalFrames) newStatus = 'Đã dùng hết';
+      const updatedFrames = isUsed
+        ? currentUsed.filter(n => n !== frameNum)
+        : [...currentUsed, frameNum];
 
       return {
         ...roll,
-        usedFrames: usedCount,
-        status: newStatus,
+        usedFrames: updatedFrames.length,
+        status: deriveRollStatus(updatedFrames.length, roll.totalFrames),
         usedFrameNumbers: updatedFrames.sort((a, b) => a - b)
       };
     }));
   };
 
-  const handleSaveFrameNote = () => {
+  const handleSaveFrameNote = async () => {
     if (!selectedRoll) return;
+    const existingFrameId = selectedRoll.frameIds?.[selectedFrameNumber];
+
+    if (isApiSynced && authService.getToken()) {
+      try {
+        if (existingFrameId) {
+          await filmRollService.updateFrame(selectedRoll.id, existingFrameId, {
+            frameNumber: selectedFrameNumber,
+            notes: currentFrameNote,
+          });
+        } else {
+          await filmRollService.createFrame(selectedRoll.id, {
+            frameNumber: selectedFrameNumber,
+            notes: currentFrameNote,
+          });
+        }
+        await loadFramesForRoll(selectedRoll.id);
+        showToast(`Đã lưu ghi chú Frame #${String(selectedFrameNumber).padStart(2, '0')} vào CSDL!`);
+        return;
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Không thể lưu ghi chú frame.');
+        return;
+      }
+    }
+
     setRolls(prevRolls => prevRolls.map(roll => {
       if (roll.id !== selectedRoll.id) return roll;
       const notes = { ...(roll.frameNotes || {}) };
@@ -387,9 +577,9 @@ export function FilmRollTab() {
                     className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white transition cursor-pointer"
                   >
                     <option value="35mm">35mm (Chuẩn 135)</option>
-                    <option value="120mm">120 (Medium Format 6x4.5 / 6x6 / 6x7)</option>
+                    <option value="120">120 (Medium Format 6x4.5 / 6x6 / 6x7)</option>
                     <option value="APS">APS (Advanced Photo System)</option>
-                    <option value="Large Format">Large Format (4x5)</option>
+                    <option value="4x5">Large Format (4x5)</option>
                   </select>
                 </div>
 
@@ -403,8 +593,12 @@ export function FilmRollTab() {
                     <option value={36}>36 Frame (Chuẩn cuộn 135)</option>
                     <option value={24}>24 Frame (Cuộn ngắn)</option>
                     <option value={16}>16 Frame (Medium 6x4.5)</option>
+                    <option value={15}>15 Frame (Medium 6x4.5)</option>
                     <option value={12}>12 Frame (Medium 6x6)</option>
                     <option value={10}>10 Frame (Medium 6x7)</option>
+                    <option value={8}>8 Frame (Medium 6x9)</option>
+                    <option value={4}>4 Frame (Large Format)</option>
+                    <option value={1}>1 Frame (Tấm đơn 4x5)</option>
                   </select>
                 </div>
               </div>
@@ -452,6 +646,12 @@ export function FilmRollTab() {
               </div>
             </div>
 
+            {formError && (
+              <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-800">
+                {formError}
+              </div>
+            )}
+
             {/* Nút hành động */}
             <div className="pt-6 border-t border-slate-100 flex items-center justify-end gap-3">
               <button
@@ -463,9 +663,10 @@ export function FilmRollTab() {
               </button>
               <button
                 type="submit"
-                className="px-8 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl shadow-sm transition cursor-pointer active:scale-95"
+                disabled={isSaving}
+                className="px-8 py-2.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white font-bold text-xs rounded-xl shadow-sm transition cursor-pointer active:scale-95"
               >
-                {viewMode === 'CREATE' ? 'Xác Nhận Khai Báo Cuộn Phim' : 'Lưu Thay Đổi Thông Số'}
+                {isSaving ? 'Đang lưu...' : viewMode === 'CREATE' ? 'Xác Nhận Khai Báo Cuộn Phim' : 'Lưu Thay Đổi Thông Số'}
               </button>
             </div>
           </div>
@@ -524,9 +725,14 @@ export function FilmRollTab() {
       {/* Header trang quản lý */}
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-white p-5 sm:p-6 rounded-2xl border border-slate-200 shadow-sm">
         <div className="space-y-1.5">
-          <span className="text-[11px] font-semibold text-blue-600 uppercase tracking-wider bg-blue-50 px-2.5 py-0.5 rounded-full border border-blue-200 inline-block">
-            ● PARTICIPANT PORTAL • QUẢN LÝ FILM ROLL
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[11px] font-semibold text-blue-600 uppercase tracking-wider bg-blue-50 px-2.5 py-0.5 rounded-full border border-blue-200 inline-block">
+              ● PARTICIPANT PORTAL • QUẢN LÝ FILM ROLL
+            </span>
+            <span className={`text-[11px] font-medium px-2.5 py-0.5 rounded-full ${isApiSynced ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-slate-100 text-slate-600 border border-slate-200'}`}>
+              {isApiSynced ? '● Đã đồng bộ API & CSDL MySQL' : '○ Lưu cục bộ (chưa bật profile tv3)'}
+            </span>
+          </div>
           <h1 className="text-xl md:text-2xl font-bold text-[#0B356B] tracking-tight">Khai Báo & Quản Lý Cuộn Phim</h1>
           <p className="text-xs sm:text-sm text-slate-500 leading-relaxed">
             Chọn khung hình 01, 02, 03... để xem chi tiết, đổi trạng thái chụp và ghi chú thông số cho từng frame phim
@@ -555,7 +761,7 @@ export function FilmRollTab() {
             {rolls.map((roll) => {
               const countUsed = Array.isArray(roll.usedFrameNumbers) ? roll.usedFrameNumbers.length : (roll.usedFrames || 0);
               const percentage = roll.totalFrames > 0 ? Math.round((countUsed / roll.totalFrames) * 100) : 0;
-              const isSelected = roll.id === selectedRoll.id;
+              const isSelected = selectedRoll ? roll.id === selectedRoll.id : false;
 
               return (
                 <div

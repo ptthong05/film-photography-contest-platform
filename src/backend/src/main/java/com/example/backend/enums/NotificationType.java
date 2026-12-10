@@ -5,5 +5,6 @@ public enum NotificationType {
     ASSIGNMENT,
     DEADLINE,
     NEW_SUBMISSION,
-    CRITERIA_UPDATE
+    CRITERIA_UPDATE,
+    SYSTEM_MESSAGE
 }

@@ -129,14 +129,7 @@ export function ProfileView({ onNameSaved }: ProfileViewProps) {
     if (Object.keys(errors).length) { showToast("Vui lòng kiểm tra các trường được đánh dấu.", "error"); return; }
     const normalized = { ...candidate, fullName: candidate.fullName.trim(), email: candidate.email.trim().toLowerCase(), phone: candidate.phone.trim(), bio: candidate.bio.trim() };
     try {
-      await authService.updateProfile({ fullName: normalized.fullName, avatar: normalized.avatarDataUrl });
       await profileService.saveProfile(normalized);
-      if (normalized.avatarDataUrl) {
-        window.localStorage.setItem('organizer_avatar', normalized.avatarDataUrl);
-      } else {
-        window.localStorage.removeItem('organizer_avatar');
-      }
-      window.localStorage.setItem('organizer_user_name', normalized.fullName);
 
       setSavedProfile(normalized);
       setDraftProfile(normalized);

@@ -16,9 +16,11 @@ public record FilmRollResponse(
         List<Integer> usedFrameNumbers,
         long version) {
     public static FilmRollResponse from(FilmRoll r, List<Integer> numbers) {
+        String rawId = r.getId();
+        String shortId = rawId != null && rawId.length() > 8 ? rawId.substring(0, 8) : String.valueOf(rawId);
         return new FilmRollResponse(
-                r.getId(),
-                "ROLL #" + r.getId().substring(0, 8),
+                rawId,
+                "ROLL #" + shortId,
                 r.getName(),
                 r.getBrand(),
                 r.getIso(),

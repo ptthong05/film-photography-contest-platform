@@ -1,11 +1,14 @@
-import { useEffect, useMemo, useState } from "react";
-import { CalendarDays, ChevronLeft, ChevronRight, Eye, Filter, Images, LockKeyhole, Search, Trophy, Unlock, Users } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, ClipboardCheck, Eye, Filter, Images, LockKeyhole, RefreshCw, Search, Trophy, Unlock, Users, XCircle } from "lucide-react";
 import { StateMessage } from "../../../components/StateMessage";
+import { Toast, type ToastNotice } from "../../../components/Toast";
 import { useFetch } from "../../../hooks/useFetch";
+import { adminOperationsService, type AdminManagedUser } from "../../../services/adminOperationsService";
 import { contestService } from "../../../services/contestService";
 import { organizerUserService } from "../../../services/organizerUserService";
-import { unifiedUserService } from "../../../services/unifiedUserService";
+import { registrationService, type RegistrationItem, type RegistrationStatus } from "../../../services/registrationService";
 import { submissionService } from "../../../services/submissionService";
+import { unifiedUserService } from "../../../services/unifiedUserService";
 import type { Contest } from "../../../types/contest";
 import type { OrganizerViewProps } from "../../../types/organizer";
 import type { Participant } from "../../../types/organizerUser";
@@ -15,7 +18,9 @@ import { ContestCover } from "./ContestCover";
 import { OrganizerPageHeader } from "./OrganizerPageHeader";
 import { PageHeader } from "./PageHeader";
 
+type ViewSection = "PARTICIPANTS" | "REGISTRATIONS";
 type StatusFilter = "ALL" | "ACTIVE" | "LOCKED";
+type RegStatusFilter = "ALL" | RegistrationStatus;
 type DetailTab = "submissions" | "contests" | "history";
 type ParticipantEntry = {
   id: string;
@@ -27,12 +32,22 @@ type ParticipantEntry = {
 };
 
 const STATUS_STORAGE_KEY = "filmcontest.organizer.participant-status.v1";
-const PAGE_SIZE_OPTIONS = [10, 20, 50];
 const TAB_ITEMS: { id: DetailTab; label: string }[] = [
   { id: "submissions", label: "Bài dự thi" },
   { id: "contests", label: "Cuộc thi" },
   { id: "history", label: "Lịch sử" },
 ];
+
+const REG_STATUS_BADGE: Record<RegistrationStatus, { label: string; className: string }> = {
+  PENDING: { label: "Chờ duyệt", className: "bg-amber-50 text-amber-700 border border-amber-200" },
+  APPROVED: { label: "Đã duyệt", className: "bg-emerald-50 text-emerald-700 border border-emerald-200" },
+  REJECTED: { label: "Từ chối", className: "bg-rose-50 text-rose-700 border border-rose-200" },
+};
+
+function normalizeUserStatus(status?: string | null): Participant["status"] {
+  const upper = String(status ?? "ACTIVE").toUpperCase();
+  return upper === "LOCKED" || upper === "SUSPENDED" || upper === "DISABLED" ? "LOCKED" : "ACTIVE";
+}
 
 function readStatusOverrides(): Record<string, Participant["status"]> {
   try {
@@ -58,15 +73,34 @@ function ParticipantStatus({ status }: { status: Participant["status"] }) {
 
 function makeParticipantEntries(participant: Participant, submissions: Submission[]): ParticipantEntry[] {
   const name = participant.fullName.toLocaleLowerCase("vi-VN");
-  const matches = submissions.filter((submission) => submission.authorName.toLocaleLowerCase("vi-VN") === name);
+  const matches = submissions.filter(
+    (submission) => submission.authorName.toLocaleLowerCase("vi-VN") === name,
+  );
   if (matches.length) return matches.map((submission) => ({ id: submission.id, title: submission.title, contestName: submission.contestName, submittedAt: submission.submittedAt, status: submission.status, source: submission }));
   return (participant.recentSubmissions ?? []).map((submission) => ({ ...submission }));
 }
 
 export function ParticipantsView({ onNavigate }: OrganizerViewProps) {
-  const participantsQuery = useFetch(organizerUserService.getParticipants);
-  const submissionsQuery = useFetch(submissionService.getSubmissions);
   const contestsQuery = useFetch(contestService.getContests);
+  const [section, setSection] = useState<ViewSection>("REGISTRATIONS");
+  const [toast, setToast] = useState<ToastNotice | null>(null);
+
+  const [apiUsers, setApiUsers] = useState<AdminManagedUser[]>([]);
+  const [mockParticipants, setMockParticipants] = useState<Participant[]>([]);
+  const [allSubmissions, setAllSubmissions] = useState<Submission[]>([]);
+  const [participantsLoading, setParticipantsLoading] = useState(true);
+  const [participantsError, setParticipantsError] = useState<string | null>(null);
+
+  const [registrations, setRegistrations] = useState<RegistrationItem[]>([]);
+  const [registrationsLoading, setRegistrationsLoading] = useState(true);
+  const [registrationsError, setRegistrationsError] = useState<string | null>(null);
+  const [regKeyword, setRegKeyword] = useState("");
+  const [regStatusFilter, setRegStatusFilter] = useState<RegStatusFilter>("ALL");
+  const [regContestFilter, setRegContestFilter] = useState<string>("ALL");
+  const [reviewingId, setReviewingId] = useState<number | null>(null);
+  const [rejectTarget, setRejectTarget] = useState<RegistrationItem | null>(null);
+  const [rejectNote, setRejectNote] = useState("");
+
   const [keyword, setKeyword] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("ALL");
   const [contestFilter, setContestFilter] = useState("ALL");
@@ -80,16 +114,150 @@ export function ParticipantsView({ onNavigate }: OrganizerViewProps) {
   const [fallbackSubmission, setFallbackSubmission] = useState<{ entry: ParticipantEntry; participant: Participant } | null>(null);
   const [statusOverrides, setStatusOverrides] = useState(readStatusOverrides);
 
+  const loadUsersAndSubmissions = useCallback(async () => {
+    setParticipantsLoading(true);
+    setParticipantsError(null);
+    try {
+      const [usersResult, submissionsResult] = await Promise.allSettled([
+        adminOperationsService.getUsers(),
+        submissionService.getManagedSubmissions().catch(() => submissionService.getSubmissions()),
+      ]);
+
+      if (usersResult.status === "fulfilled") {
+        setApiUsers(usersResult.value);
+        setMockParticipants([]);
+      } else {
+        const fallback = await organizerUserService.getParticipants();
+        setMockParticipants(fallback);
+      }
+
+      if (submissionsResult.status === "fulfilled") {
+        setAllSubmissions(submissionsResult.value);
+      }
+    } catch (error) {
+      setParticipantsError(error instanceof Error ? error.message : "Không thể tải dữ liệu thí sinh.");
+    } finally {
+      setParticipantsLoading(false);
+    }
+  }, []);
+
+  const loadRegistrations = useCallback(async (contestList: Contest[]) => {
+    const numericContests = contestList.filter((contest) => /^\d+$/.test(String(contest.id)));
+    if (numericContests.length === 0) {
+      setRegistrations([]);
+      setRegistrationsLoading(false);
+      return;
+    }
+    setRegistrationsLoading(true);
+    setRegistrationsError(null);
+    try {
+      const results = await Promise.allSettled(
+        numericContests.map((contest) => registrationService.getRegistrationsByContest(contest.id)),
+      );
+      const merged: RegistrationItem[] = [];
+      let failedCount = 0;
+      for (const result of results) {
+        if (result.status === "fulfilled") {
+          merged.push(...result.value);
+        } else {
+          failedCount += 1;
+        }
+      }
+      if (failedCount === results.length && failedCount > 0) {
+        setRegistrationsError("Không thể tải danh sách đơn đăng ký từ máy chủ.");
+      }
+      setRegistrations(merged);
+    } catch (error) {
+      setRegistrationsError(error instanceof Error ? error.message : "Không thể tải danh sách đơn đăng ký.");
+    } finally {
+      setRegistrationsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadUsersAndSubmissions();
+  }, [loadUsersAndSubmissions]);
+
+  useEffect(() => {
+    if (contestsQuery.data) {
+      void loadRegistrations(contestsQuery.data);
+    } else if (!contestsQuery.isLoading) {
+      setRegistrationsLoading(false);
+    }
+  }, [contestsQuery.data, contestsQuery.isLoading, loadRegistrations]);
+
   useEffect(() => {
     const handleSync = () => {
       setStatusOverrides(readStatusOverrides());
+      void loadUsersAndSubmissions();
     };
-    window.addEventListener('usersChanged', handleSync);
-    return () => window.removeEventListener('usersChanged', handleSync);
-  }, []);
+    window.addEventListener("usersChanged", handleSync);
+    window.addEventListener("filmcontest:registrations-updated", handleSync);
+    return () => {
+      window.removeEventListener("usersChanged", handleSync);
+      window.removeEventListener("filmcontest:registrations-updated", handleSync);
+    };
+  }, [loadUsersAndSubmissions]);
 
-  const participants = participantsQuery.data ?? [];
-  const allSubmissions = submissionsQuery.data ?? [];
+  const userById = useMemo(() => {
+    const map = new Map<string, AdminManagedUser>();
+    for (const user of apiUsers) {
+      map.set(String(user.id), user);
+    }
+    return map;
+  }, [apiUsers]);
+
+  const contestTitleById = useMemo(() => {
+    const map = new Map<number, string>();
+    for (const contest of contestsQuery.data ?? []) {
+      const numericId = Number(contest.id);
+      if (Number.isFinite(numericId)) map.set(numericId, contest.name);
+    }
+    return map;
+  }, [contestsQuery.data]);
+
+  const participants: Participant[] = useMemo(() => {
+    if (apiUsers.length > 0) {
+      return apiUsers
+        .filter((user) => user.role === "PARTICIPANT")
+        .map((user) => {
+          const userName = (user.name ?? "").toLocaleLowerCase("vi-VN");
+          const userSubmissions = allSubmissions.filter(
+            (submission) => submission.authorName.toLocaleLowerCase("vi-VN") === userName,
+          );
+          const approvedRegs = registrations.filter(
+            (reg) => String(reg.userId) === String(user.id) && reg.status === "APPROVED",
+          );
+          const firstRegDate = registrations
+            .filter((reg) => String(reg.userId) === String(user.id))
+            .map((reg) => reg.registeredAt ?? "")
+            .filter(Boolean)
+            .sort()[0];
+          const firstSubDate = userSubmissions
+            .map((sub) => sub.submittedAt)
+            .filter(Boolean)
+            .sort()[0];
+
+          return {
+            id: user.id,
+            fullName: user.name || "Thí sinh",
+            email: user.email,
+            submissionCount: userSubmissions.length,
+            registeredAt: firstRegDate || firstSubDate || new Date().toISOString().slice(0, 10),
+            status: normalizeUserStatus(user.status),
+            recentSubmissions: approvedRegs.map((reg) => ({
+              id: `reg-${reg.id}`,
+              title: "Đã đăng ký tham gia",
+              contestName: reg.contestTitle || contestTitleById.get(reg.contestId) || `Cuộc thi #${reg.contestId}`,
+              submittedAt: reg.registeredAt || new Date().toISOString().slice(0, 10),
+              status: "PENDING",
+            })),
+          };
+        });
+    }
+    return mockParticipants;
+  }, [apiUsers, mockParticipants, allSubmissions, registrations, contestTitleById]);
+
   const contestNames = [...new Set([
     ...(contestsQuery.data ?? []).map((contest) => contest.name),
     ...participants.flatMap((participant) => (participant.recentSubmissions ?? []).map((submission) => submission.contestName)),
@@ -103,6 +271,52 @@ export function ParticipantsView({ onNavigate }: OrganizerViewProps) {
     { id: "ACTIVE", label: "Đang hoạt động", count: activeCount },
     { id: "LOCKED", label: "Tạm khóa", count: lockedCount },
   ];
+
+  const pendingRegCount = registrations.filter((reg) => reg.status === "PENDING").length;
+  const approvedRegCount = registrations.filter((reg) => reg.status === "APPROVED").length;
+  const rejectedRegCount = registrations.filter((reg) => reg.status === "REJECTED").length;
+
+  const filteredRegistrations = useMemo(() => {
+    const query = regKeyword.trim().toLocaleLowerCase("vi-VN");
+    const statusWeight: Record<RegistrationStatus, number> = { PENDING: 0, APPROVED: 1, REJECTED: 2 };
+    return [...registrations]
+      .filter((reg) => {
+        if (regStatusFilter !== "ALL" && reg.status !== regStatusFilter) return false;
+        if (regContestFilter !== "ALL" && String(reg.contestId) !== regContestFilter) return false;
+        if (!query) return true;
+        const applicant = userById.get(String(reg.userId));
+        const contestTitle = reg.contestTitle || contestTitleById.get(reg.contestId) || "";
+        const haystack = `${applicant?.name ?? ""} ${applicant?.email ?? ""} ${reg.userId} ${contestTitle} ${reg.note ?? ""}`.toLocaleLowerCase("vi-VN");
+        return haystack.includes(query);
+      })
+      .sort((a, b) => {
+        const weightDiff = statusWeight[a.status] - statusWeight[b.status];
+        if (weightDiff !== 0) return weightDiff;
+        return (b.registeredAt ?? "").localeCompare(a.registeredAt ?? "");
+      });
+  }, [registrations, regStatusFilter, regContestFilter, regKeyword, userById, contestTitleById]);
+
+  const handleReviewRegistration = async (reg: RegistrationItem, decision: RegistrationStatus, note?: string) => {
+    setReviewingId(reg.id);
+    try {
+      const updated = await registrationService.reviewRegistration(reg.id, decision, note);
+      setRegistrations((prev) => prev.map((item) => (item.id === reg.id ? updated : item)));
+      setRejectTarget(null);
+      setRejectNote("");
+      setToast({
+        type: decision === "APPROVED" ? "success" : "info",
+        message: decision === "APPROVED" ? "Đã duyệt đơn đăng ký tham gia cuộc thi." : "Đã từ chối đơn đăng ký.",
+      });
+      window.dispatchEvent(new Event("filmcontest:registrations-updated"));
+    } catch (error) {
+      setToast({
+        type: "error",
+        message: error instanceof Error ? error.message : "Không thể cập nhật trạng thái đơn đăng ký.",
+      });
+    } finally {
+      setReviewingId(null);
+    }
+  };
 
   const filteredParticipants = useMemo(() => {
     const query = keyword.trim().toLocaleLowerCase("vi-VN");
@@ -147,12 +361,244 @@ export function ParticipantsView({ onNavigate }: OrganizerViewProps) {
   }
 
   return (
-    <section aria-label="Quản lý thí sinh" className="space-y-5">
-      <OrganizerPageHeader title="Quản lý thí sinh" description="Theo dõi hồ sơ, hoạt động và bài dự thi của thí sinh." />
+    <section aria-label="Quản lý thí sinh & Đơn đăng ký" className="space-y-5">
+      <Toast toast={toast} onClose={() => setToast(null)} />
+      <OrganizerPageHeader
+        title="Thí sinh & Đơn đăng ký"
+        description="Xét duyệt đơn đăng ký tham gia cuộc thi và theo dõi hồ sơ thí sinh từ hệ thống."
+      />
 
-      {participantsQuery.isLoading && <StateMessage message="Đang tải danh sách thí sinh..." />}
-      {participantsQuery.error && <StateMessage message={participantsQuery.error} isError />}
-      {participantsQuery.data && <>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div role="tablist" aria-label="Phân mục quản lý thí sinh" className="inline-flex rounded-xl border border-slate-200 bg-white p-1 shadow-sm">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={section === "REGISTRATIONS"}
+            onClick={() => setSection("REGISTRATIONS")}
+            className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold transition ${
+              section === "REGISTRATIONS" ? "bg-[#0B356B] text-white shadow-sm" : "text-slate-600 hover:text-[#0B356B]"
+            }`}
+          >
+            <ClipboardCheck size={16} aria-hidden="true" />
+            Duyệt đơn đăng ký
+            <span className={`rounded-full px-2 py-0.5 text-xs ${
+              section === "REGISTRATIONS" ? "bg-white/20 text-white" : pendingRegCount > 0 ? "bg-amber-100 text-amber-800" : "bg-slate-100 text-slate-600"
+            }`}>
+              {pendingRegCount > 0 ? `${pendingRegCount} chờ` : registrations.length}
+            </span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={section === "PARTICIPANTS"}
+            onClick={() => setSection("PARTICIPANTS")}
+            className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold transition ${
+              section === "PARTICIPANTS" ? "bg-[#0B356B] text-white shadow-sm" : "text-slate-600 hover:text-[#0B356B]"
+            }`}
+          >
+            <Users size={16} aria-hidden="true" />
+            Hồ sơ thí sinh
+            <span className={`rounded-full px-2 py-0.5 text-xs ${section === "PARTICIPANTS" ? "bg-white/20 text-white" : "bg-slate-100 text-slate-600"}`}>
+              {participants.length}
+            </span>
+          </button>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => {
+            void loadUsersAndSubmissions();
+            if (contestsQuery.data) void loadRegistrations(contestsQuery.data);
+          }}
+          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+        >
+          <RefreshCw size={14} aria-hidden="true" />
+          Làm mới dữ liệu
+        </button>
+      </div>
+
+      {section === "REGISTRATIONS" && (
+        <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 pt-2">
+            <div role="tablist" aria-label="Lọc đơn theo trạng thái" className="flex flex-wrap gap-1">
+              {[
+                { id: "ALL" as const, label: "Tất cả", count: registrations.length },
+                { id: "PENDING" as const, label: "Chờ duyệt", count: pendingRegCount },
+                { id: "APPROVED" as const, label: "Đã duyệt", count: approvedRegCount },
+                { id: "REJECTED" as const, label: "Từ chối", count: rejectedRegCount },
+              ].map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={regStatusFilter === tab.id}
+                  onClick={() => setRegStatusFilter(tab.id)}
+                  className={`inline-flex items-center gap-2 border-b-2 px-4 py-3 text-sm font-semibold ${
+                    regStatusFilter === tab.id ? "border-blue-600 text-blue-700" : "border-transparent text-slate-500 hover:text-blue-700"
+                  }`}
+                >
+                  <span>{tab.label}</span>
+                  <span className={`rounded-full px-2 py-0.5 text-xs ${regStatusFilter === tab.id ? "bg-blue-50 text-blue-700" : "bg-slate-100 text-slate-600"}`}>{tab.count}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid gap-3 p-4 md:grid-cols-2">
+            <label className="relative">
+              <span className="sr-only">Tìm đơn đăng ký</span>
+              <Search size={17} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+              <input
+                value={regKeyword}
+                onChange={(event) => setRegKeyword(event.target.value)}
+                placeholder="Tìm theo tên thí sinh, email, cuộc thi hoặc ghi chú..."
+                className="w-full rounded-xl border border-slate-200 py-2.5 pl-10 pr-3 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+              />
+            </label>
+            <label className="flex items-center gap-2 rounded-xl border border-slate-200 px-3 text-sm text-slate-600">
+              <Filter size={15} className="shrink-0 text-blue-600" aria-hidden="true" />
+              <span className="sr-only">Lọc theo cuộc thi</span>
+              <select
+                value={regContestFilter}
+                onChange={(event) => setRegContestFilter(event.target.value)}
+                className="min-w-0 flex-1 bg-transparent py-2.5 outline-none"
+              >
+                <option value="ALL">Tất cả cuộc thi</option>
+                {(contestsQuery.data ?? [])
+                  .filter((contest) => /^\d+$/.test(String(contest.id)))
+                  .map((contest) => (
+                    <option key={contest.id} value={String(contest.id)}>
+                      {contest.name}
+                    </option>
+                  ))}
+              </select>
+            </label>
+          </div>
+
+          {rejectTarget && (
+            <div className="mx-4 mb-4 flex flex-col gap-3 rounded-xl border border-rose-200 bg-rose-50/70 p-4 sm:flex-row sm:items-end">
+              <div className="flex-1 space-y-1">
+                <p className="text-xs font-semibold text-rose-800">
+                  Từ chối đơn #{rejectTarget.id} · {userById.get(String(rejectTarget.userId))?.name ?? rejectTarget.userId}
+                </p>
+                <input
+                  value={rejectNote}
+                  onChange={(event) => setRejectNote(event.target.value)}
+                  placeholder="Nhập lý do từ chối (tùy chọn)..."
+                  className="w-full rounded-lg border border-rose-200 bg-white px-3 py-2 text-sm text-slate-800 outline-none focus:border-rose-400"
+                />
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={reviewingId === rejectTarget.id}
+                  onClick={() => void handleReviewRegistration(rejectTarget, "REJECTED", rejectNote.trim() || undefined)}
+                  className="rounded-lg bg-rose-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-50"
+                >
+                  {reviewingId === rejectTarget.id ? "Đang xử lý..." : "Xác nhận từ chối"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setRejectTarget(null); setRejectNote(""); }}
+                  className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                >
+                  Hủy
+                </button>
+              </div>
+            </div>
+          )}
+
+          {registrationsLoading && <div className="p-4"><StateMessage message="Đang tải danh sách đơn đăng ký..." /></div>}
+          {registrationsError && <div className="p-4"><StateMessage message={registrationsError} isError /></div>}
+
+          {!registrationsLoading && (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[860px] text-left text-sm">
+                <thead className="border-y border-slate-200 bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  <tr>
+                    <th scope="col" className="px-4 py-3">Thí sinh</th>
+                    <th scope="col" className="px-4 py-3">Cuộc thi</th>
+                    <th scope="col" className="px-4 py-3">Ghi chú</th>
+                    <th scope="col" className="px-4 py-3">Ngày đăng ký</th>
+                    <th scope="col" className="px-4 py-3">Trạng thái</th>
+                    <th scope="col" className="px-4 py-3 text-right">Xét duyệt</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredRegistrations.map((reg) => {
+                    const applicant = userById.get(String(reg.userId));
+                    const contestTitle = reg.contestTitle || contestTitleById.get(reg.contestId) || `Cuộc thi #${reg.contestId}`;
+                    const badge = REG_STATUS_BADGE[reg.status] ?? REG_STATUS_BADGE.PENDING;
+                    const busy = reviewingId === reg.id;
+                    return (
+                      <tr key={reg.id} className="border-b border-slate-100 last:border-0 hover:bg-blue-50/30">
+                        <td className="px-4 py-3.5">
+                          <div className="flex items-center gap-3">
+                            <ParticipantAvatar name={applicant?.name || "Thí sinh"} />
+                            <div className="min-w-0">
+                              <p className="font-semibold text-[#0B356B]">{applicant?.name || `Người dùng ${String(reg.userId).slice(0, 8)}`}</p>
+                              <p className="truncate text-xs text-slate-500">{applicant?.email || String(reg.userId)}</p>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="px-4 py-3.5 font-medium text-slate-800">{contestTitle}</td>
+                        <td className="max-w-xs truncate px-4 py-3.5 text-slate-600" title={reg.note || undefined}>{reg.note || "—"}</td>
+                        <td className="px-4 py-3.5 text-slate-600">{reg.registeredAt ? formatDate(reg.registeredAt) : "—"}</td>
+                        <td className="px-4 py-3.5">
+                          <span className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold ${badge.className}`}>
+                            {badge.label}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3.5 text-right">
+                          <div className="inline-flex items-center justify-end gap-2">
+                            {reg.status !== "APPROVED" && (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => void handleReviewRegistration(reg, "APPROVED")}
+                                className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                              >
+                                <CheckCircle2 size={14} aria-hidden="true" />
+                                Duyệt
+                              </button>
+                            )}
+                            {reg.status !== "REJECTED" && (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => { setRejectTarget(reg); setRejectNote(reg.note ?? ""); }}
+                                className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-white px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                              >
+                                <XCircle size={14} aria-hidden="true" />
+                                Từ chối
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                  {filteredRegistrations.length === 0 && (
+                    <tr>
+                      <td colSpan={6} className="px-4 py-14 text-center">
+                        <div className="mx-auto flex max-w-sm flex-col items-center">
+                          <ClipboardCheck size={30} className="text-slate-300" aria-hidden="true" />
+                          <p className="mt-3 font-semibold text-slate-700">Chưa có đơn đăng ký nào</p>
+                          <p className="mt-1 text-sm text-slate-500">Đơn đăng ký từ thí sinh ở từng cuộc thi sẽ xuất hiện tại đây để Ban tổ chức duyệt.</p>
+                        </div>
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {section === "PARTICIPANTS" && participantsLoading && <StateMessage message="Đang tải danh sách thí sinh..." />}
+      {section === "PARTICIPANTS" && participantsError && <StateMessage message={participantsError} isError />}
+      {section === "PARTICIPANTS" && !participantsLoading && <>
         <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
           <div role="tablist" aria-label="Lọc thí sinh theo trạng thái" className="flex gap-1 overflow-x-auto border-b border-slate-200 px-4 pt-2">
             {statusTabs.map((tab) => <button key={tab.id} type="button" role="tab" aria-selected={statusFilter === tab.id} onClick={() => setFilter(setStatusFilter, tab.id)} className={`shrink-0 border-b-2 px-3 py-3 text-xs font-semibold transition sm:text-sm ${statusFilter === tab.id ? "border-blue-600 text-blue-700" : "border-transparent text-slate-500 hover:text-blue-700"}`}>{tab.label} ({tab.count})</button>)}

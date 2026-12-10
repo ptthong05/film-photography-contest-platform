@@ -179,9 +179,11 @@ export function UserModal({
                 onChange={(event) => onChange({ ...draft, role: event.target.value as UserRole })}
                 className={selectClass}
               >
-                {Object.entries(ROLE_INFO).map(([value, info]) => (
-                  <option key={value} value={value}>{info.label}</option>
-                ))}
+                {Object.entries(ROLE_INFO)
+                  .filter(([value]) => isEditing || value !== 'PARTICIPANT')
+                  .map(([value, info]) => (
+                    <option key={value} value={value}>{info.label}</option>
+                  ))}
               </select>
             </div>
             <div>

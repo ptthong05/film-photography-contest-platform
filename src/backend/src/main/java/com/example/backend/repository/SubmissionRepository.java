@@ -21,6 +21,8 @@ public interface SubmissionRepository extends JpaRepository<Submission, String> 
 
     List<Submission> findByContestIdAndStatus(String contestId, com.example.backend.enums.SubmissionStatus status);
 
+    long countByContestId(String contestId);
+
     long countByContestIdAndParticipantId(String contestId, String participantId);
 
     boolean existsByFrameId(String frameId);

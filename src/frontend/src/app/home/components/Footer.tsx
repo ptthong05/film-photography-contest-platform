@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import type { Portal } from '../../../types/portal';
 import { Camera, Send, Check } from 'lucide-react';
+import { useSystemConfig } from '../../../services/systemConfigService';
 
 export interface FooterProps {
   onSelectPortal?: (portal: Portal) => void;
@@ -8,6 +9,7 @@ export interface FooterProps {
 }
 
 export function Footer({ onSelectPortal, onGoHome }: FooterProps) {
+  const systemConfig = useSystemConfig();
   const [email, setEmail] = useState('');
   const [subscribed, setSubscribed] = useState(false);
 
@@ -69,21 +71,39 @@ export function Footer({ onSelectPortal, onGoHome }: FooterProps) {
               onClick={handleGoHome}
               className="flex items-center gap-2.5 text-left group cursor-pointer"
             >
-              <div className="w-9 h-9 rounded-xl bg-blue-600 flex items-center justify-center text-white shadow-sm group-hover:bg-blue-500 transition-colors">
-                <Camera className="w-5 h-5" />
-              </div>
+              {systemConfig.logoDataUrl ? (
+                <img
+                  src={systemConfig.logoDataUrl}
+                  alt={systemConfig.platformName}
+                  className="w-9 h-9 rounded-xl object-contain bg-white p-0.5 shadow-sm"
+                />
+              ) : (
+                <div className="w-9 h-9 rounded-xl bg-blue-600 flex items-center justify-center text-white shadow-sm group-hover:bg-blue-500 transition-colors">
+                  <Camera className="w-5 h-5" />
+                </div>
+              )}
               <span className="font-extrabold text-xl tracking-tight text-white flex items-center gap-1 group-hover:text-blue-300 transition-colors">
-                FilmContest
+                {systemConfig.platformName}
                 <span className="w-1.5 h-1.5 rounded-full bg-blue-500"></span>
               </span>
             </button>
 
             <p className="text-slate-400 text-xs sm:text-sm leading-relaxed max-w-sm">
-              Nền tảng tổ chức và quản lý cuộc thi nhiếp ảnh phim tích hợp trí tuệ nhân tạo.
+              {systemConfig.description}
             </p>
 
-            <div className="pt-2 text-xs text-slate-500">
-              © 2025 FilmContest. All rights reserved.
+            <div className="text-xs text-slate-400">
+              Liên hệ:{' '}
+              <a
+                href={`mailto:${systemConfig.supportEmail}`}
+                className="text-slate-300 hover:text-white transition-colors"
+              >
+                {systemConfig.supportEmail}
+              </a>
+            </div>
+
+            <div className="pt-1 text-xs text-slate-500">
+              © 2026 {systemConfig.platformName}. All rights reserved.
             </div>
           </div>
 

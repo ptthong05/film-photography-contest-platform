@@ -4,6 +4,7 @@ import { Navbar } from '../Navbar';
 import { Footer } from '../Footer';
 import type { ArticleItem } from './data';
 import { ARTICLES_DATA, ALL_ARTICLES_LIST, getUnifiedArticleById } from './data';
+import { articleService, mapApiArticleToUi } from '../../../../services/articleService';
 import {
   ChevronRight,
   Calendar,
@@ -45,10 +46,36 @@ export function ArticleDetailPage({
   onOpenAuth,
   onSelectPortal,
 }: ArticleDetailPageProps) {
-  const article: ArticleItem = getUnifiedArticleById(articleId) || ARTICLES_DATA[articleId] || ARTICLES_DATA['5-meo-chup-phim'];
+  const fallbackArticle: ArticleItem =
+    getUnifiedArticleById(articleId) || ARTICLES_DATA[articleId] || ARTICLES_DATA['5-meo-chup-phim'];
+  const [article, setArticle] = useState<ArticleItem>(fallbackArticle);
+  const [activeTocId, setActiveTocId] = useState<string>(fallbackArticle.toc[0]?.id || '');
+  const [likesCount, setLikesCount] = useState<number>(fallbackArticle.likes);
 
-  const [activeTocId, setActiveTocId] = useState<string>(article.toc[0]?.id || '');
-  const [likesCount, setLikesCount] = useState<number>(article.likes);
+  useEffect(() => {
+    let mounted = true;
+    const localMatch = getUnifiedArticleById(articleId) || ARTICLES_DATA[articleId];
+    if (localMatch) {
+      setArticle(localMatch);
+      setLikesCount(localMatch.likes);
+    }
+    const numericId = Number(articleId);
+    if (!Number.isNaN(numericId) && Number.isInteger(numericId) && numericId > 0) {
+      void articleService
+        .getArticleById(numericId)
+        .then((dto) => {
+          if (mounted) {
+            const ui = mapApiArticleToUi(dto);
+            setArticle(ui);
+            setLikesCount(ui.likes);
+          }
+        })
+        .catch(() => undefined);
+    }
+    return () => {
+      mounted = false;
+    };
+  }, [articleId]);
   const [isLiked, setIsLiked] = useState<boolean>(false);
   const [isBookmarked, setIsBookmarked] = useState<boolean>(false);
   const [copied, setCopied] = useState<boolean>(false);

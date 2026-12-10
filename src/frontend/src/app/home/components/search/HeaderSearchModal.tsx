@@ -17,7 +17,8 @@ import {
   ChevronRight,
 } from 'lucide-react';
 import type { Portal } from '../../../../types/portal';
-import { ALL_CONTESTS_DATA } from '../contests/page';
+import { contestService } from '../../../../services/contestService';
+import type { Contest } from '../../../../types/contest';
 import { ALL_PHOTOS_DATA } from '../photosHighlight/data';
 import { ALL_AUTHORS_DATA } from '../authors/data';
 import { ALL_ARTICLES_LIST } from '../articles/data';
@@ -62,11 +63,13 @@ export function HeaderSearchModal({
   const [query, setQuery] = useState('');
   const [activeCategory, setActiveCategory] = useState<SearchCategory>('all');
   const [selectedIndex, setSelectedIndex] = useState(0);
+  const [apiContests, setApiContests] = useState<Contest[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  // Auto focus input when modal opens
+  // Auto focus input and load real contests when modal opens
   useEffect(() => {
     if (isOpen) {
+      contestService.getContests().then(setApiContests).catch(() => setApiContests([]));
       setTimeout(() => {
         inputRef.current?.focus();
       }, 50);
@@ -81,18 +84,20 @@ export function HeaderSearchModal({
   const allSearchItems = useMemo<SearchResultItem[]>(() => {
     const list: SearchResultItem[] = [];
 
-    // 1. Cuộc thi (Contests)
-    ALL_CONTESTS_DATA.forEach((c) => {
+    // 1. Cuộc thi từ CSDL (Contests)
+    apiContests.forEach((c) => {
+      const topPrize = c.prizes?.[0];
+      const statusLabel = c.status === 'ENDED' ? 'Đã kết thúc' : c.status === 'UPCOMING' ? 'Sắp diễn ra' : 'Đang diễn ra';
       list.push({
         id: `contest-${c.id}`,
         type: 'contest',
         typeLabel: 'Cuộc thi',
-        title: c.title,
+        title: c.name || c.title || 'Cuộc thi nhiếp ảnh phim',
         subtitle: c.description || '',
-        meta: `Giải thưởng: ${c.prizePool || 'Hấp dẫn'} • ${c.participantsCount} người tham gia`,
+        meta: `Giải thưởng: ${topPrize?.reward || 'Đang cập nhật'} • ${c.participantCount ?? 0} người tham gia`,
         image: c.image,
-        badge: c.statusLabel || (c.status === 'active' ? 'Đang diễn ra' : 'Sắp diễn ra'),
-        badgeColor: c.status === 'active' ? 'bg-emerald-100 text-emerald-800' : 'bg-blue-100 text-blue-800',
+        badge: statusLabel,
+        badgeColor: c.status === 'ONGOING' ? 'bg-emerald-100 text-emerald-800' : 'bg-blue-100 text-blue-800',
         url: `#/contest/${c.id}`,
       });
     });
@@ -162,7 +167,7 @@ export function HeaderSearchModal({
     });
 
     return list;
-  }, []);
+  }, [apiContests]);
 
   // Filtered search results
   const filteredResults = useMemo(() => {

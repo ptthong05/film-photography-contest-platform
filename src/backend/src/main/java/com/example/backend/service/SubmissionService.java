@@ -119,6 +119,9 @@ public class SubmissionService {
             ports.contests().lockManagement(contestId, a);
             ids = java.util.Set.of(contestId);
         }
+        if (ids.isEmpty()) {
+            return List.of();
+        }
         return submissions.findByContestIdIn(ids).stream()
                 .map(SubmissionResponse::from)
                 .map(this::enrich)
