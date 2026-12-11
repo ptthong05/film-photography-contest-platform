@@ -127,6 +127,7 @@ com\example\backend\dto\EvaluationRequest.class
 com\example\backend\dto\JudgeProfileResponse.class
 com\example\backend\enums\Role.class
 com\example\backend\entity\JudgeProfile.class
+com\example\backend\service\PortalNotificationSyncService$2.class
 com\example\backend\entity\Article.class
 com\example\backend\controller\OrganizerStatsController.class
 com\example\backend\dto\JudgingCriterionRequest.class

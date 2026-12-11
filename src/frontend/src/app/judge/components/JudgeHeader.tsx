@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import type { JudgeNotification, JudgeNotificationType, JudgeProfile } from '../../../types/judge';
 import { PortalHeader, type NotificationItem } from '../../../components/PortalHeader';
 import { judgeService } from '../../../services/judgeService';
+import { parseNotificationContent, resolveJudgeNotificationView } from '../../../services/notificationService';
 import { formatRelativeTime } from '../../../utils/formatRelativeTime';
 
 /** Chuông chỉ hiện vài thông báo mới nhất, đầy đủ ở trang Tin nhắn */
@@ -22,15 +23,20 @@ interface JudgeHeaderProps {
   notifications: JudgeNotification[];
   onOpenMenu: () => void;
   onOpenNotifications: () => void;
+  onNavigateView?: (view: 'ASSIGNED' | 'CONTESTS' | 'RESULTS') => void;
   onOpenProfile: () => void;
   onExit: () => void;
 }
 
 function toBellItem(item: JudgeNotification): NotificationItem {
+  const parsed = parseNotificationContent(
+    item.message,
+    TYPE_TITLES[item.type] ?? 'Thông báo',
+  );
   return {
     id: item.id,
-    title: TYPE_TITLES[item.type] ?? 'Thông báo',
-    content: item.message,
+    title: parsed.title,
+    content: parsed.content,
     time: formatRelativeTime(item.createdAt),
     type: item.type === 'DEADLINE' ? 'alert' : 'info',
     isRead: item.isRead,
@@ -44,6 +50,7 @@ export function JudgeHeader({
   notifications,
   onOpenMenu,
   onOpenNotifications,
+  onNavigateView,
   onOpenProfile,
   onExit,
 }: JudgeHeaderProps) {
@@ -62,6 +69,20 @@ export function JudgeHeader({
       unreadCount={unreadCount}
       onMarkAllRead={() => void judgeService.markAllNotificationsRead().catch(() => {})}
       onMarkItemRead={(id) => void judgeService.markNotificationRead(id).catch(() => {})}
+      onNotificationClick={(item) => {
+        const raw = notifications.find((n) => n.id === item.id);
+        const target = resolveJudgeNotificationView({
+          type: raw?.type,
+          title: item.title,
+          content: item.content,
+          message: raw?.message,
+        });
+        if (target && onNavigateView) {
+          onNavigateView(target);
+          return true;
+        }
+        return false;
+      }}
       onOpenProfile={onOpenProfile}
       onGoHome={onExit}
       onOpenMenu={onOpenMenu}

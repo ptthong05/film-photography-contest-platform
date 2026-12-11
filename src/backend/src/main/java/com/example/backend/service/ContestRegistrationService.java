@@ -4,6 +4,8 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.stream.Collectors;
 
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import com.example.backend.enums.Role;
@@ -27,11 +29,17 @@ public class ContestRegistrationService {
 
     private final ContestRegistrationRepository registrationRepository;
     private final ContestRepository contestRepository;
+    private PortalNotificationSyncService portalNotificationSyncService;
 
     public ContestRegistrationService(ContestRegistrationRepository registrationRepository,
                                       ContestRepository contestRepository) {
         this.registrationRepository = registrationRepository;
         this.contestRepository = contestRepository;
+    }
+
+    @Autowired(required = false)
+    public void setPortalNotificationSyncService(@Lazy PortalNotificationSyncService portalNotificationSyncService) {
+        this.portalNotificationSyncService = portalNotificationSyncService;
     }
 
     public RegistrationResponse registerForContest(RegistrationRequest request, AuthenticatedUser actor) {
@@ -64,6 +72,9 @@ public class ContestRegistrationService {
         registration.setRegisteredAt(now);
 
         ContestRegistration saved = registrationRepository.save(registration);
+        if (portalNotificationSyncService != null) {
+            portalNotificationSyncService.notifyRegistrationCreated(contest, request.getUserId());
+        }
         return toResponse(saved);
     }
 
@@ -107,6 +118,9 @@ public class ContestRegistrationService {
         registration.setReviewedAt(LocalDateTime.now());
 
         ContestRegistration updated = registrationRepository.save(registration);
+        if (portalNotificationSyncService != null) {
+            portalNotificationSyncService.notifyRegistrationReviewed(updated);
+        }
         return toResponse(updated);
     }
 
@@ -123,7 +137,13 @@ public class ContestRegistrationService {
             registration.setStatus(RegistrationStatus.APPROVED);
             registration.setReviewedAt(now);
         }
-        return registrationRepository.saveAll(pendingList)
+        List<ContestRegistration> savedAll = registrationRepository.saveAll(pendingList);
+        if (portalNotificationSyncService != null) {
+            for (ContestRegistration reg : savedAll) {
+                portalNotificationSyncService.notifyRegistrationReviewed(reg);
+            }
+        }
+        return savedAll
                 .stream()
                 .map(this::toResponse)
                 .collect(Collectors.toList());

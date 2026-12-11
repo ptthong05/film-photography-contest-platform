@@ -5,6 +5,7 @@ import { readOrganizerProfile } from "../../../services/profileService";
 import { authService } from "../../../services/authService";
 import {
   notificationService,
+  resolveOrganizerNotificationView,
   toBellNotificationItem,
   type UserNotification,
 } from "../../../services/notificationService";
@@ -50,8 +51,12 @@ export const ORGANIZER_PAGE_INFO: Record<OrganizerView, { title: string; descrip
     title: "10. Chấm điểm & Công bố",
     description: "Theo dõi điểm số từ Giám khảo và công bố kết quả đến giao diện Thí sinh",
   },
+  MESSAGES: {
+    title: "11. Tin nhắn & Thông báo",
+    description: "Thông báo từ Quản trị viên, đơn đăng ký, bài dự thi và nhắc hạn",
+  },
   PROFILE: {
-    title: "11. Hồ sơ cá nhân",
+    title: "12. Hồ sơ cá nhân",
     description: "Quản lý thông tin tài khoản ban tổ chức",
   },
   CREATE_CONTEST: {
@@ -122,11 +127,23 @@ export function Topbar({
     const timer = window.setInterval(onRefresh, 30000);
     window.addEventListener('notificationsChanged', onRefresh);
     window.addEventListener('authChanged', onRefresh);
+    window.addEventListener('entrySubmitted', onRefresh);
+    window.addEventListener('filmcontest:submissions-updated', onRefresh);
+    window.addEventListener('filmcontest:registrations-updated', onRefresh);
+    window.addEventListener('contestRegistrationChanged', onRefresh);
+    window.addEventListener('filmcontest:contests-updated', onRefresh);
+    window.addEventListener('assignmentChanged', onRefresh);
     window.addEventListener('focus', onRefresh);
     return () => {
       window.clearInterval(timer);
       window.removeEventListener('notificationsChanged', onRefresh);
       window.removeEventListener('authChanged', onRefresh);
+      window.removeEventListener('entrySubmitted', onRefresh);
+      window.removeEventListener('filmcontest:submissions-updated', onRefresh);
+      window.removeEventListener('filmcontest:registrations-updated', onRefresh);
+      window.removeEventListener('contestRegistrationChanged', onRefresh);
+      window.removeEventListener('filmcontest:contests-updated', onRefresh);
+      window.removeEventListener('assignmentChanged', onRefresh);
       window.removeEventListener('focus', onRefresh);
     };
   }, [loadNotifications]);
@@ -150,7 +167,22 @@ export function Topbar({
       unreadCount={unreadCount}
       onMarkAllRead={() => void notificationService.markAllRead().then(loadNotifications).catch(() => {})}
       onMarkItemRead={(id) => void notificationService.markRead(id).then(loadNotifications).catch(() => {})}
+      onNotificationClick={(item) => {
+        const raw = notifications.find((n) => n.id === item.id);
+        const target = resolveOrganizerNotificationView({
+          type: raw?.type,
+          title: item.title,
+          content: item.content,
+          message: raw?.message,
+        });
+        if (target && onNavigate) {
+          onNavigate(target);
+          return true;
+        }
+        return false;
+      }}
       onOpenProfile={() => onNavigate?.("PROFILE")}
+      onViewAllNotifications={() => onNavigate?.("MESSAGES")}
       onGoHome={onGoHome}
       onOpenMenu={onOpenMenu}
     />

@@ -6,9 +6,15 @@ import { NotificationItem } from './NotificationItem';
 
 interface MessagesViewProps {
   notifications: JudgeNotification[];
+  canNavigateNotification?: (item: JudgeNotification) => boolean;
+  onNavigateNotification?: (item: JudgeNotification) => void;
 }
 
-export function MessagesView({ notifications }: MessagesViewProps) {
+export function MessagesView({
+  notifications,
+  canNavigateNotification,
+  onNavigateNotification,
+}: MessagesViewProps) {
   const [isUpdating, setIsUpdating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const hasUnread = notifications.some((item) => !item.isRead);
@@ -49,7 +55,13 @@ export function MessagesView({ notifications }: MessagesViewProps) {
       ) : (
         <ul className="mt-2 divide-y divide-slate-100">
           {notifications.map((item) => (
-            <NotificationItem key={item.id} notification={item} onMarkRead={(id) => void handleMarkRead(id)} />
+            <NotificationItem
+              key={item.id}
+              notification={item}
+              onMarkRead={(id) => void handleMarkRead(id)}
+              hasNavigationTarget={Boolean(canNavigateNotification?.(item))}
+              onClick={() => onNavigateNotification?.(item)}
+            />
           ))}
         </ul>
       )}

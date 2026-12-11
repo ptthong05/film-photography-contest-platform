@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { Camera, Menu, X } from 'lucide-react';
 import { PortalHeader } from '../../components/PortalHeader';
+import { PortalMessagesView } from '../../components/PortalMessagesView';
 import { Sidebar } from './components/Sidebar';
 import { DashboardTab } from './components/DashboardTab';
 import { ContestsTab } from './components/ContestsTab';
@@ -12,6 +13,7 @@ import { ResultsTab } from './components/ResultsTab';
 import { authService } from '../../services/authService';
 import {
   notificationService,
+  resolveParticipantNotificationTab,
   toBellNotificationItem,
   type UserNotification,
 } from '../../services/notificationService';
@@ -54,6 +56,10 @@ const PARTICIPANT_PAGE_INFO: Record<string, { title: string; subtitle: string }>
     title: 'Kết quả & Giải thưởng',
     subtitle: 'Bảng xếp hạng chung cuộc và các giải thưởng đạt được',
   },
+  messages: {
+    title: 'Tin nhắn & Thông báo',
+    subtitle: 'Thông báo từ Quản trị viên, Ban tổ chức và nhắc hạn cuộc thi',
+  },
   profile: {
     title: 'Hồ sơ cá nhân',
     subtitle: 'Quản lý thông tin tài khoản thí sinh và sở thích',
@@ -61,13 +67,37 @@ const PARTICIPANT_PAGE_INFO: Record<string, { title: string; subtitle: string }>
 };
 
 const PARTICIPANT_TAB_KEY = 'participant_active_tab';
+const VALID_PARTICIPANT_TABS = ['dashboard', 'contests', 'my-registrations', 'profile', 'film-roll', 'submit', 'my-entries', 'results', 'messages'];
+
+function buildParticipantHash(tab: string, contestId?: string): string {
+  if (tab === 'dashboard' && !contestId) return '#/participant';
+  const params = new URLSearchParams();
+  if (tab !== 'dashboard') params.set('tab', tab);
+  if (contestId) params.set('contestId', contestId);
+  const qs = params.toString();
+  return qs ? `#/participant?${qs}` : '#/participant';
+}
+
+function parseParticipantFromHash(): { tab: string; contestId?: string } | null {
+  if (typeof window === 'undefined') return null;
+  const raw = window.location.hash;
+  if (!raw.toLowerCase().startsWith('#/participant')) return null;
+  const qIdx = raw.indexOf('?');
+  if (qIdx === -1) return { tab: 'dashboard' };
+  const params = new URLSearchParams(raw.slice(qIdx + 1));
+  const rawTab = params.get('tab') || 'dashboard';
+  const tab = VALID_PARTICIPANT_TABS.includes(rawTab) ? rawTab : 'dashboard';
+  const contestId = params.get('contestId') || undefined;
+  return { tab, contestId };
+}
 
 export default function ParticipantPage({ onGoHome }: ParticipantPageProps) {
+  const initialFromHash = parseParticipantFromHash();
   const [activeTab, setActiveTabState] = useState<string>(() => {
+    if (initialFromHash) return initialFromHash.tab;
     if (typeof window !== 'undefined') {
       const saved = localStorage.getItem(PARTICIPANT_TAB_KEY);
-      const valid = ['dashboard', 'contests', 'my-registrations', 'profile', 'film-roll', 'submit', 'my-entries', 'results'];
-      if (saved && valid.includes(saved)) return saved;
+      if (saved && VALID_PARTICIPANT_TABS.includes(saved)) return saved;
     }
     return 'dashboard';
   });
@@ -111,11 +141,21 @@ export default function ParticipantPage({ onGoHome }: ParticipantPageProps) {
     const timer = window.setInterval(onRefresh, 30000);
     window.addEventListener('notificationsChanged', onRefresh);
     window.addEventListener('authChanged', onRefresh);
+    window.addEventListener('entrySubmitted', onRefresh);
+    window.addEventListener('filmcontest:submissions-updated', onRefresh);
+    window.addEventListener('filmcontest:registrations-updated', onRefresh);
+    window.addEventListener('contestRegistrationChanged', onRefresh);
+    window.addEventListener('filmcontest:contests-updated', onRefresh);
     window.addEventListener('focus', onRefresh);
     return () => {
       window.clearInterval(timer);
       window.removeEventListener('notificationsChanged', onRefresh);
       window.removeEventListener('authChanged', onRefresh);
+      window.removeEventListener('entrySubmitted', onRefresh);
+      window.removeEventListener('filmcontest:submissions-updated', onRefresh);
+      window.removeEventListener('filmcontest:registrations-updated', onRefresh);
+      window.removeEventListener('contestRegistrationChanged', onRefresh);
+      window.removeEventListener('filmcontest:contests-updated', onRefresh);
       window.removeEventListener('focus', onRefresh);
     };
   }, [loadNotifications]);
@@ -138,7 +178,30 @@ export default function ParticipantPage({ onGoHome }: ParticipantPageProps) {
   const [registrationError, setRegistrationError] = useState('');
   const [registrationStatuses, setRegistrationStatuses] = useState<Record<string, RegistrationStatus>>({});
   const [submittedContestIds, setSubmittedContestIds] = useState<string[]>([]);
-  const [preferredSubmitContestId, setPreferredSubmitContestId] = useState<string | undefined>(undefined);
+  const [preferredSubmitContestId, setPreferredSubmitContestId] = useState<string | undefined>(
+    () => initialFromHash?.contestId,
+  );
+
+  useEffect(() => {
+    window.history.replaceState(
+      { portal: 'PARTICIPANT', tab: activeTab, contestId: preferredSubmitContestId },
+      '',
+      buildParticipantHash(activeTab, preferredSubmitContestId),
+    );
+
+    const handlePopState = (event: PopStateEvent) => {
+      if (!window.location.hash.toLowerCase().startsWith('#/participant')) return;
+      const state = event.state as { portal?: string; tab?: string; contestId?: string } | null;
+      const next = state?.portal === 'PARTICIPANT' && state.tab && VALID_PARTICIPANT_TABS.includes(state.tab)
+        ? { tab: state.tab, contestId: state.contestId }
+        : parseParticipantFromHash() ?? { tab: 'dashboard' };
+      setPreferredSubmitContestId(next.tab === 'submit' ? next.contestId : undefined);
+      setActiveTab(next.tab);
+      setIsMobileMenuOpen(false);
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
 
   useEffect(() => {
     const loadRegistrations = () => {
@@ -356,7 +419,15 @@ export default function ParticipantPage({ onGoHome }: ParticipantPageProps) {
   };
 
   const handleNavigateTab = (tab: string, contestIdToSubmit?: string) => {
-    setPreferredSubmitContestId(tab === 'submit' ? contestIdToSubmit : undefined);
+    const nextContestId = tab === 'submit' ? contestIdToSubmit : undefined;
+    if (tab !== activeTab || nextContestId !== preferredSubmitContestId) {
+      window.history.pushState(
+        { portal: 'PARTICIPANT', tab, contestId: nextContestId },
+        '',
+        buildParticipantHash(tab, nextContestId),
+      );
+    }
+    setPreferredSubmitContestId(nextContestId);
     setActiveTab(tab);
     setIsMobileMenuOpen(false);
   };
@@ -372,7 +443,7 @@ export default function ParticipantPage({ onGoHome }: ParticipantPageProps) {
       <div className="sticky top-0 hidden h-screen w-60 shrink-0 md:block">
         <Sidebar
           activeTab={activeTab}
-          setActiveTab={setActiveTab}
+          setActiveTab={handleNavigateTab}
           onGoHome={onGoHome}
           userName={userName}
           avatarUrl={avatarUrl}
@@ -411,7 +482,22 @@ export default function ParticipantPage({ onGoHome }: ParticipantPageProps) {
           unreadCount={unreadCount}
           onMarkAllRead={() => void notificationService.markAllRead().then(loadNotifications).catch(() => {})}
           onMarkItemRead={(id) => void notificationService.markRead(id).then(loadNotifications).catch(() => {})}
-          onOpenProfile={() => setActiveTab('profile')}
+          onNotificationClick={(item) => {
+            const raw = notifications.find((n) => n.id === item.id);
+            const targetTab = resolveParticipantNotificationTab({
+              type: raw?.type,
+              title: item.title,
+              content: item.content,
+              message: raw?.message,
+            });
+            if (targetTab) {
+              handleNavigateTab(targetTab);
+              return true;
+            }
+            return false;
+          }}
+          onOpenProfile={() => handleNavigateTab('profile')}
+          onViewAllNotifications={() => handleNavigateTab('messages')}
           onGoHome={onGoHome}
           onOpenMenu={() => setIsMobileMenuOpen(true)}
         />
@@ -469,6 +555,22 @@ export default function ParticipantPage({ onGoHome }: ParticipantPageProps) {
           {activeTab === 'my-entries' && <MyEntriesList />}
 
           {activeTab === 'results' && <ResultsTab />}
+
+          {activeTab === 'messages' && (
+            <PortalMessagesView
+              notifications={notifications}
+              onReload={loadNotifications}
+              canNavigateNotification={(item) => resolveParticipantNotificationTab(item) !== null}
+              onNavigateNotification={(item) => {
+                const targetTab = resolveParticipantNotificationTab(item);
+                if (targetTab) {
+                  handleNavigateTab(targetTab);
+                  return true;
+                }
+                return false;
+              }}
+            />
+          )}
         </main>
       </div>
 

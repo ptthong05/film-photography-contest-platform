@@ -28,6 +28,8 @@ import com.example.backend.repository.RoundRepository;
 import com.example.backend.repository.SubmissionRepository;
 import com.example.backend.repository.UserRepository;
 import com.example.backend.security.AuthenticatedUser;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -58,6 +60,12 @@ public class ResultService {
 
     private final ContestRepository contestRepository;
     private final RoundRepository roundRepository;
+    private PortalNotificationSyncService portalNotificationSyncService;
+
+    @Autowired(required = false)
+    public void setPortalNotificationSyncService(@Lazy PortalNotificationSyncService portalNotificationSyncService) {
+        this.portalNotificationSyncService = portalNotificationSyncService;
+    }
     private final SubmissionRepository submissionRepository;
     private final EvaluationRepository evaluationRepository;
     private final JudgeAssignmentRepository assignmentRepository;
@@ -135,6 +143,13 @@ public class ResultService {
             results.add(result);
         }
         resultRepository.saveAll(results);
+        if (portalNotificationSyncService != null) {
+            try {
+                portalNotificationSyncService.notifyResultsPublished(contest);
+            } catch (RuntimeException ignored) {
+                // Thông báo không làm gián đoạn công bố kết quả
+            }
+        }
         return getScoring(contestId);
     }
 

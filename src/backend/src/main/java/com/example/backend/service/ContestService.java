@@ -4,6 +4,8 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.stream.Collectors;
 
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -29,6 +31,12 @@ public class ContestService {
     private final CategoryRepository categoryRepository;
     private final ContestRegistrationRepository contestRegistrationRepository;
     private final SubmissionRepository submissionRepository;
+    private PortalNotificationSyncService portalNotificationSyncService;
+
+    @Autowired(required = false)
+    public void setPortalNotificationSyncService(@Lazy PortalNotificationSyncService portalNotificationSyncService) {
+        this.portalNotificationSyncService = portalNotificationSyncService;
+    }
 
     public ContestService(
             ContestRepository contestRepository,
@@ -77,6 +85,13 @@ public class ContestService {
         contest.setStatus(request.getStatus() != null ? request.getStatus() : computedStatus);
 
         Contest saved = contestRepository.save(contest);
+        if (portalNotificationSyncService != null) {
+            try {
+                portalNotificationSyncService.notifyContestCreated(saved);
+            } catch (RuntimeException ignored) {
+                // Không làm gián đoạn tạo cuộc thi nếu gửi thông báo lỗi
+            }
+        }
         return toResponse(saved);
     }
 

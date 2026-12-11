@@ -1,12 +1,15 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import {
-  FileText, ArrowLeft, Cpu, Disc, Sparkles, AlertCircle, Camera, Edit3, AlertTriangle, Eye
+  FileText, ArrowLeft, Cpu, Disc, Sparkles, AlertCircle, Camera, Edit3, AlertTriangle, Eye, Trophy
 } from 'lucide-react';
 import {
   submissionService,
   type BackendSubmissionResponse,
   type VerificationEventItem,
 } from '../../../services/submissionService';
+import { contestService } from '../../../services/contestService';
+import { toParticipantContest, type ParticipantContest } from '../../../services/unifiedContestService';
+import { ParticipantContestDetailPage } from './ParticipantContestDetailPage';
 import { authService } from '../../../services/authService';
 import { API_BASE_URL } from '../../../services/apiConfig';
 import { participantStorageKey } from '../../../utils/participantStorage';
@@ -131,6 +134,8 @@ export function MyEntriesList() {
   const [entries, setEntries] = useState<EntryDetail[]>([]);
 
   const [selectedEntry, setSelectedEntry] = useState<EntryDetail | null>(null);
+  const [viewingContest, setViewingContest] = useState<ParticipantContest | null>(null);
+  const [isLoadingContest, setIsLoadingContest] = useState(false);
   const [verificationHistory, setVerificationHistory] = useState<VerificationEventItem[]>([]);
   const [editingEntry, setEditingEntry] = useState<EntryDetail | null>(null);
   const [editFile, setEditFile] = useState<File | null>(null);
@@ -506,12 +511,45 @@ export function MyEntriesList() {
     );
   }
 
+  const handleOpenContestDetail = async (entry: EntryDetail) => {
+    if (!entry.contestId) return;
+    setIsLoadingContest(true);
+    try {
+      const contest = await contestService.getContestById(entry.contestId);
+      if (contest) {
+        setViewingContest(toParticipantContest(contest));
+      } else {
+        showToast('Không tìm thấy thông tin cuộc thi này.');
+      }
+    } catch {
+      showToast('Không tải được chi tiết cuộc thi.');
+    } finally {
+      setIsLoadingContest(false);
+    }
+  };
+
+  if (selectedEntry && viewingContest) {
+    return (
+      <ParticipantContestDetailPage
+        contest={viewingContest}
+        isRegistered={true}
+        registrationStatus="APPROVED"
+        hasSubmitted={true}
+        onToggleRegister={() => {}}
+        onBack={() => setViewingContest(null)}
+      />
+    );
+  }
+
   if (selectedEntry) {
     return (
       <div className="space-y-8 max-w-7xl mx-auto pb-24 animate-fade-in font-sans text-slate-900">
         <div className="flex items-center justify-between border-b border-slate-200 pb-4">
           <button
-            onClick={() => setSelectedEntry(null)}
+            onClick={() => {
+              setViewingContest(null);
+              setSelectedEntry(null);
+            }}
             className="flex items-center gap-2 px-6 py-3.5 bg-white hover:bg-slate-100 text-slate-800 font-extrabold rounded-2xl border border-slate-200 text-xs transition cursor-pointer shadow-sm active:scale-95"
           >
             <ArrowLeft className="w-4 h-4" /> Quay lại danh sách bài nộp
@@ -523,12 +561,25 @@ export function MyEntriesList() {
           </span>
         </div>
 
-        <div className="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200 shadow-sm space-y-1.5">
-          <span className="text-[11px] font-semibold text-blue-600 uppercase tracking-wider bg-blue-50 px-2.5 py-0.5 rounded-full inline-block border border-blue-200">
-            {selectedEntry.contestTitle || 'CUỘC THI PHIM'}
-          </span>
-          <h1 className="text-xl md:text-2xl font-bold text-[#0B356B] tracking-tight">{selectedEntry.title}</h1>
-          <p className="text-xs text-slate-400 font-medium">📅 Ngày nộp chính thức: {selectedEntry.submittedAt} • Mã hồ sơ tác phẩm: <strong className="text-slate-700">{selectedEntry.id}</strong></p>
+        <div className="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200 shadow-sm flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div className="space-y-1.5 min-w-0">
+            <span className="text-[11px] font-semibold text-blue-600 uppercase tracking-wider bg-blue-50 px-2.5 py-0.5 rounded-full inline-block border border-blue-200">
+              {selectedEntry.contestTitle || 'CUỘC THI PHIM'}
+            </span>
+            <h1 className="text-xl md:text-2xl font-bold text-[#0B356B] tracking-tight">{selectedEntry.title}</h1>
+            <p className="text-xs text-slate-400 font-medium">📅 Ngày nộp chính thức: {selectedEntry.submittedAt} • Mã hồ sơ tác phẩm: <strong className="text-slate-700">{selectedEntry.id}</strong></p>
+          </div>
+          {selectedEntry.contestId && (
+            <button
+              type="button"
+              disabled={isLoadingContest}
+              onClick={() => void handleOpenContestDetail(selectedEntry)}
+              className="inline-flex items-center gap-1.5 px-4 py-2 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 font-semibold text-xs rounded-xl transition cursor-pointer shrink-0 active:scale-95 disabled:opacity-60"
+            >
+              <Trophy className="w-4 h-4" />
+              <span>{isLoadingContest ? 'Đang tải...' : 'Xem chi tiết cuộc thi'}</span>
+            </button>
+          )}
         </div>
 
         {/* NẾU LÀ BÀI BỊ TỪ CHỐI -> HIỂN THỊ KHUNG NGUYÊN NHÂN VÀ AI PHÂN TÍCH ẢNH NGAY TRONG TRANG CHI TIẾT */}

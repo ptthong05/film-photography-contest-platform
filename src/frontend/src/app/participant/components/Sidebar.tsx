@@ -7,6 +7,7 @@ import {
   Film,
   Images,
   LayoutDashboard,
+  Mail,
   Medal,
   Trophy,
   type LucideIcon,
@@ -37,6 +38,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'film-roll', label: 'Quản lý cuộn phim', icon: Film },
   { id: 'my-entries', label: 'Bài dự thi của tôi', icon: Images },
   { id: 'results', label: 'Kết quả & Giải thưởng', icon: Medal },
+  { id: 'messages', label: 'Tin nhắn', icon: Mail },
   { id: 'profile', label: 'Hồ sơ cá nhân', icon: CircleUser },
 ];
 

@@ -14,7 +14,9 @@ import com.example.backend.exception.ResourceNotFoundException;
 import com.example.backend.repository.RefreshTokenRepository;
 import com.example.backend.repository.UserRepository;
 import com.example.backend.security.JwtService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -30,6 +32,12 @@ public class AuthService {
     private final RefreshTokenRepository refreshTokenRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
+    private PortalNotificationSyncService portalNotificationSyncService;
+
+    @Autowired(required = false)
+    public void setPortalNotificationSyncService(@Lazy PortalNotificationSyncService portalNotificationSyncService) {
+        this.portalNotificationSyncService = portalNotificationSyncService;
+    }
 
     @Value("${app.jwt.refresh-expiration-ms}")
     private long refreshExpirationMs;
@@ -71,6 +79,13 @@ public class AuthService {
         user.setStatus("ACTIVE");
 
         User savedUser = userRepository.save(user);
+        if (portalNotificationSyncService != null) {
+            try {
+                portalNotificationSyncService.notifyParticipantRegistered(savedUser);
+            } catch (RuntimeException ignored) {
+                // Thông báo không làm gián đoạn đăng ký tài khoản
+            }
+        }
 
         String accessToken = jwtService.generateToken(savedUser.getId(), savedUser.getEmail(),
                 savedUser.getRole().name());

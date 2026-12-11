@@ -32,6 +32,7 @@ export interface PortalHeaderProps {
    */
   onMarkAllRead?: () => void;
   onMarkItemRead?: (id: string) => void;
+  onNotificationClick?: (item: NotificationItem) => boolean | void;
   className?: string;
 }
 
@@ -56,6 +57,7 @@ export function PortalHeader({
   onViewAllNotifications,
   onMarkAllRead,
   onMarkItemRead,
+  onNotificationClick,
   className = '',
 }: PortalHeaderProps) {
   const isControlled = onMarkAllRead !== undefined;
@@ -182,7 +184,7 @@ export function PortalHeader({
 
   return (
     <header
-      className={`flex flex-col gap-4 border-b border-slate-200 bg-white px-5 py-4 sm:flex-row sm:items-center sm:justify-between lg:px-7 ${className}`}
+      className={`sticky top-0 z-30 flex flex-col gap-4 border-b border-slate-200 bg-white/95 backdrop-blur-xs px-5 py-4 shadow-xs sm:flex-row sm:items-center sm:justify-between lg:px-7 ${className}`}
     >
       <div className="flex items-start gap-3 min-w-0">
         {onOpenMenu && (
@@ -233,12 +235,12 @@ export function PortalHeader({
           {isNotifOpen && (
             <>
               <div
-                className="fixed inset-0 z-20"
+                className="fixed inset-0 z-40"
                 onClick={() => setIsNotifOpen(false)}
                 aria-hidden="true"
               />
               <div
-                className="absolute right-0 z-30 mt-2 w-80 rounded-2xl border border-slate-200 bg-white p-3 shadow-xl"
+                className="absolute right-0 z-50 mt-2 w-80 rounded-2xl border border-slate-200 bg-white p-3 shadow-xl"
                 role="region"
                 aria-label="Hộp thông báo"
               >
@@ -271,7 +273,13 @@ export function PortalHeader({
                     return (
                       <div
                         key={notif.id}
-                        onClick={() => markItemRead(notif.id)}
+                        onClick={() => {
+                          markItemRead(notif.id);
+                          const navigated = onNotificationClick?.(notif);
+                          if (navigated) {
+                            setIsNotifOpen(false);
+                          }
+                        }}
                         className={`flex items-start gap-3 p-2.5 rounded-lg cursor-pointer transition ${
                           isRead ? 'opacity-60 bg-white hover:bg-slate-50' : 'bg-blue-50/40 hover:bg-blue-50'
                         }`}
@@ -351,12 +359,12 @@ export function PortalHeader({
           {isUserMenuOpen && (
             <>
               <div
-                className="fixed inset-0 z-20"
+                className="fixed inset-0 z-40"
                 onClick={() => setIsUserMenuOpen(false)}
                 aria-hidden="true"
               />
               <div
-                className="absolute right-0 z-30 mt-2 w-48 rounded-xl border border-slate-200 bg-white py-1.5 shadow-xl animate-in fade-in"
+                className="absolute right-0 z-50 mt-2 w-48 rounded-xl border border-slate-200 bg-white py-1.5 shadow-xl animate-in fade-in"
                 role="menu"
               >
                 <button
