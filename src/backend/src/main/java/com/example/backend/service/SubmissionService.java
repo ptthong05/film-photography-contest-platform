@@ -14,6 +14,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -43,6 +44,12 @@ public class SubmissionService {
     private SubmissionAiVerificationService aiVerificationService;
     private AiAnalysisResultRepository aiAnalysisResultRepository;
     private ObjectMapper objectMapper;
+    private PortalNotificationSyncService portalNotificationSyncService;
+
+    @Autowired(required = false)
+    public void setPortalNotificationSyncService(@Lazy PortalNotificationSyncService portalNotificationSyncService) {
+        this.portalNotificationSyncService = portalNotificationSyncService;
+    }
 
     @Autowired(required = false)
     public void setAiVerificationDependencies(
@@ -141,6 +148,13 @@ public class SubmissionService {
         }
         if (neg != null) setNegative(s, images.uploadPrivate(neg));
         Submission saved = submissions.saveAndFlush(s);
+        if (portalNotificationSyncService != null) {
+            try {
+                portalNotificationSyncService.notifySubmissionCreated(saved);
+            } catch (RuntimeException ignored) {
+                // Thông báo không làm gián đoạn quá trình nộp bài
+            }
+        }
         if (main != null) {
             AiAnalysisResult analysis = perceptualDuplicateService.analyze(saved.getId(), saved.getContestId(), main);
             if (outcome != null && aiAnalysisResultRepository != null) {
@@ -284,6 +298,13 @@ public class SubmissionService {
             setNegative(s, images.uploadPrivate(neg));
         }
         Submission saved = submissions.saveAndFlush(s);
+        if (portalNotificationSyncService != null) {
+            try {
+                portalNotificationSyncService.notifySubmissionCreated(saved);
+            } catch (RuntimeException ignored) {
+                // Thông báo không làm gián đoạn quá trình nộp bài
+            }
+        }
         if (main != null) {
             AiAnalysisResult analysis = perceptualDuplicateService.analyze(
                     saved.getId(), saved.getContestId(), main);

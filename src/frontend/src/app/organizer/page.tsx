@@ -19,6 +19,8 @@ import { SubmissionsView } from "./components/SubmissionsView";
 import { Topbar } from "./components/Topbar";
 import { readOrganizerProfile } from "../../services/profileService";
 import { ErrorBoundary } from "../../components/ErrorBoundary";
+import { PortalMessagesView } from "../../components/PortalMessagesView";
+import { resolveOrganizerNotificationView } from "../../services/notificationService";
 
 interface OrganizerPageProps {
   onGoHome?: () => void;
@@ -35,6 +37,7 @@ const VALID_ORGANIZER_VIEWS: OrganizerView[] = [
   "RESULTS",
   "REPORTS",
   "SCORING_PUBLISH",
+  "MESSAGES",
   "PROFILE",
   "CREATE_CONTEST",
   "CONTEST_DETAIL",
@@ -76,6 +79,20 @@ function renderView(
       return <ReportsView />;
     case "SCORING_PUBLISH":
       return <ScoringPublishView />;
+    case "MESSAGES":
+      return (
+        <PortalMessagesView
+          canNavigateNotification={(item) => resolveOrganizerNotificationView(item) !== null}
+          onNavigateNotification={(item) => {
+            const target = resolveOrganizerNotificationView(item);
+            if (target) {
+              onNavigate({ view: target });
+              return true;
+            }
+            return false;
+          }}
+        />
+      );
     case "PROFILE":
       return <ProfileView onNameSaved={onProfileNameSaved} />;
     case "CREATE_CONTEST":
@@ -102,8 +119,35 @@ function renderView(
 
 const ORGANIZER_ROUTE_KEY = 'organizer_active_route';
 
+function buildOrganizerHash(route: OrganizerRoute): string {
+  if (route.view === "OVERVIEW" && !route.id && !route.backTo) return "#/organizer";
+  const params = new URLSearchParams();
+  if (route.view !== "OVERVIEW") params.set("view", route.view);
+  if (route.id) params.set("id", route.id);
+  if (route.backTo) params.set("backTo", route.backTo);
+  const qs = params.toString();
+  return qs ? `#/organizer?${qs}` : "#/organizer";
+}
+
+function parseOrganizerRouteFromHash(): OrganizerRoute | null {
+  if (typeof window === "undefined") return null;
+  const raw = window.location.hash;
+  if (!raw.toLowerCase().startsWith("#/organizer")) return null;
+  const qIdx = raw.indexOf("?");
+  if (qIdx === -1) return { view: "OVERVIEW" };
+  const params = new URLSearchParams(raw.slice(qIdx + 1));
+  const rawView = params.get("view") as OrganizerView | null;
+  const view = rawView && VALID_ORGANIZER_VIEWS.includes(rawView) ? rawView : "OVERVIEW";
+  const id = params.get("id") || undefined;
+  const rawBack = params.get("backTo") as OrganizerView | null;
+  const backTo = rawBack && VALID_ORGANIZER_VIEWS.includes(rawBack) ? rawBack : undefined;
+  return { view, id, backTo };
+}
+
 export default function OrganizerPage({ onGoHome }: OrganizerPageProps) {
+  const initialFromHash = parseOrganizerRouteFromHash();
   const [route, setRoute] = useState<OrganizerRoute>(() => {
+    if (initialFromHash) return initialFromHash;
     if (typeof window !== "undefined") {
       try {
         const saved = localStorage.getItem(ORGANIZER_ROUTE_KEY);
@@ -120,7 +164,30 @@ export default function OrganizerPage({ onGoHome }: OrganizerPageProps) {
   const [organizerName, setOrganizerName] = useState(() => readOrganizerProfile().fullName);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const mobileCloseButtonRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    window.history.replaceState({ portal: "ORGANIZER", route }, "", buildOrganizerHash(route));
+
+    const handlePopState = (event: PopStateEvent) => {
+      if (!window.location.hash.toLowerCase().startsWith("#/organizer")) return;
+      const state = event.state as { portal?: string; route?: OrganizerRoute } | null;
+      const next = state?.portal === "ORGANIZER" && state.route && VALID_ORGANIZER_VIEWS.includes(state.route.view)
+        ? state.route
+        : parseOrganizerRouteFromHash() ?? { view: "OVERVIEW" as OrganizerView };
+      setRoute(next);
+      setIsMobileMenuOpen(false);
+      try {
+        localStorage.setItem(ORGANIZER_ROUTE_KEY, JSON.stringify(next));
+      } catch {}
+    };
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, []);
+
   const navigate = (next: OrganizerRoute) => {
+    if (next.view !== route.view || next.id !== route.id || next.backTo !== route.backTo) {
+      window.history.pushState({ portal: "ORGANIZER", route: next }, "", buildOrganizerHash(next));
+    }
     setRoute(next);
     setIsMobileMenuOpen(false);
     try {

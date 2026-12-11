@@ -9,6 +9,7 @@ export type OrganizerView =
   | "RESULTS"
   | "REPORTS"
   | "SCORING_PUBLISH"
+  | "MESSAGES"
   | "PROFILE"
   | "CREATE_CONTEST"
   | "CONTEST_DETAIL"

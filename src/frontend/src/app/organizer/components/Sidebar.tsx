@@ -8,6 +8,7 @@ import {
   Database,
   Images,
   LayoutDashboard,
+  Mail,
   Medal,
   Trophy,
   UserCheck,
@@ -36,6 +37,7 @@ const MENU_ITEMS: MenuItem[] = [
   { label: "Kết quả", icon: Medal, view: "RESULTS" },
   { label: "Báo cáo", icon: BarChart3, view: "REPORTS" },
   { label: "Chấm điểm & Công bố", icon: Award, view: "SCORING_PUBLISH" },
+  { label: "Tin nhắn", icon: Mail, view: "MESSAGES" },
   { label: "Hồ sơ cá nhân", icon: CircleUser, view: "PROFILE" },
 ];
 

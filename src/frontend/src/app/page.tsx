@@ -399,10 +399,11 @@ function ProjectPortal() {
       }
     } else if (
       activePortal !== 'HOME' &&
-      currentHash.toLowerCase() !== canonicalHash.toLowerCase()
+      currentHash.split('?')[0].toLowerCase() !== canonicalHash.split('?')[0].toLowerCase()
     ) {
-      // Chuẩn hóa URL nếu người dùng gõ alias sai chính tả (ví dụ #/organzier, #/orginier -> #/organizer)
-      window.history.replaceState(null, '', canonicalHash);
+      // Chuẩn hóa URL nếu người dùng gõ alias sai chính tả (ví dụ #/organzier, #/orginier -> #/organizer), giữ nguyên tham số query của portal
+      const existingQuery = currentHash.includes('?') ? currentHash.slice(currentHash.indexOf('?')) : '';
+      window.history.replaceState(null, '', `${canonicalHash}${existingQuery}`);
     }
   }, [activePortal, selectedContestId, selectedPhotoId, selectedAuthorName, selectedArticleId]);
 
@@ -507,7 +508,22 @@ function ProjectPortal() {
           initialMode={authMode}
           onGoHome={goHome}
           onSelectPortal={setActivePortal}
-          onLoginSuccess={(dashboardRole) => setActivePortal(dashboardRole)}
+          onLoginSuccess={(dashboardRole) => {
+            const check = verifyPortalAccess(dashboardRole);
+            const targetPortal = check.allowed ? dashboardRole : check.redirectTo;
+            setActivePortalState(targetPortal);
+            try {
+              localStorage.setItem(PORTAL_STORAGE_KEY, targetPortal);
+            } catch {}
+            const targetHash = getPortalHash(
+              targetPortal,
+              selectedContestId,
+              selectedPhotoId,
+              selectedAuthorName,
+              selectedArticleId
+            );
+            window.history.replaceState(null, '', targetHash);
+          }}
         />
       </>
     );

@@ -5,6 +5,8 @@ import com.example.backend.entity.Notification;
 import com.example.backend.enums.NotificationType;
 import com.example.backend.exception.ResourceNotFoundException;
 import com.example.backend.repository.NotificationRepository;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -20,14 +22,23 @@ public class NotificationService {
     static final int MAX_MESSAGE_LENGTH = 500;
 
     private final NotificationRepository notificationRepository;
+    private PortalNotificationSyncService portalNotificationSyncService;
 
     public NotificationService(NotificationRepository notificationRepository) {
         this.notificationRepository = notificationRepository;
     }
 
+    @Autowired(required = false)
+    public void setPortalNotificationSyncService(@Lazy PortalNotificationSyncService portalNotificationSyncService) {
+        this.portalNotificationSyncService = portalNotificationSyncService;
+    }
+
     /** Ghi trong cùng transaction với thao tác gây ra thông báo (phân công, nhắc hạn...) */
     @Transactional
     public void notify(String recipientId, NotificationType type, String message) {
+        if (recipientId == null || recipientId.isBlank() || message == null || message.isBlank()) {
+            return;
+        }
         Notification notification = new Notification();
         notification.setRecipientId(recipientId);
         notification.setType(type);
@@ -37,7 +48,25 @@ public class NotificationService {
         notificationRepository.save(notification);
     }
 
+    @Transactional
+    public void notifyIfAbsent(String recipientId, NotificationType type, String marker, String message) {
+        if (recipientId == null || recipientId.isBlank() || marker == null || marker.isBlank()) {
+            return;
+        }
+        if (notificationRepository.existsByRecipientIdAndTypeAndMessageContaining(recipientId, type, marker)) {
+            return;
+        }
+        notify(recipientId, type, message);
+    }
+
     public List<NotificationResponse> getForUser(String userId) {
+        if (portalNotificationSyncService != null) {
+            try {
+                portalNotificationSyncService.syncForUser(userId);
+            } catch (RuntimeException ignored) {
+                // Không làm gián đoạn việc đọc thông báo hiện có
+            }
+        }
         return notificationRepository
                 .findByRecipientIdOrderByCreatedAtDesc(userId, PageRequest.of(0, MAX_RESULTS)).stream()
                 .map(NotificationResponse::from)

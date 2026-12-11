@@ -9,6 +9,7 @@ import {
   type AdminNotificationType,
 } from '../../../services/adminOperationsService';
 import { formatRelativeTime } from '../../../utils/formatRelativeTime';
+import { parseNotificationContent, resolveAdminNotificationView } from '../../../services/notificationService';
 
 // Backend NotificationResponse chỉ có type/message/createdAt/isRead — tiêu đề suy từ type.
 const NOTIF_TITLES: Record<AdminNotificationType, string> = {
@@ -113,6 +114,27 @@ export function AdminHeader({
 
   useEffect(() => {
     void loadNotifications();
+    const onRefresh = () => {
+      void loadNotifications();
+    };
+    const timer = window.setInterval(onRefresh, 30000);
+    window.addEventListener('notificationsChanged', onRefresh);
+    window.addEventListener('authChanged', onRefresh);
+    window.addEventListener('entrySubmitted', onRefresh);
+    window.addEventListener('filmcontest:submissions-updated', onRefresh);
+    window.addEventListener('filmcontest:registrations-updated', onRefresh);
+    window.addEventListener('filmcontest:contests-updated', onRefresh);
+    window.addEventListener('focus', onRefresh);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('notificationsChanged', onRefresh);
+      window.removeEventListener('authChanged', onRefresh);
+      window.removeEventListener('entrySubmitted', onRefresh);
+      window.removeEventListener('filmcontest:submissions-updated', onRefresh);
+      window.removeEventListener('filmcontest:registrations-updated', onRefresh);
+      window.removeEventListener('filmcontest:contests-updated', onRefresh);
+      window.removeEventListener('focus', onRefresh);
+    };
   }, [loadNotifications]);
 
   const unreadCount = notifications.filter((n) => !n.isRead).length;
@@ -163,7 +185,7 @@ export function AdminHeader({
 
   return (
     <header
-      className={`flex flex-col gap-4 border-b border-slate-200 bg-white px-5 py-4 sm:flex-row sm:items-center sm:justify-between lg:px-7 ${className}`}
+      className={`sticky top-0 z-30 flex flex-col gap-4 border-b border-slate-200 bg-white/95 backdrop-blur-xs px-5 py-4 shadow-xs sm:flex-row sm:items-center sm:justify-between lg:px-7 ${className}`}
     >
       <div className="min-w-0">
         <h1 className="text-2xl font-bold tracking-tight text-[#0B356B]">
@@ -202,12 +224,12 @@ export function AdminHeader({
           {isNotifOpen && (
             <>
               <div
-                className="fixed inset-0 z-20"
+                className="fixed inset-0 z-40"
                 onClick={() => setIsNotifOpen(false)}
                 aria-hidden="true"
               />
               <div
-                className="absolute right-0 z-30 mt-2 w-80 rounded-2xl border border-slate-200 bg-white p-3 shadow-xl"
+                className="absolute right-0 z-50 mt-2 w-80 rounded-2xl border border-slate-200 bg-white p-3 shadow-xl"
                 role="region"
                 aria-label="Hộp thông báo quản trị"
               >
@@ -231,7 +253,7 @@ export function AdminHeader({
                   )}
                 </div>
 
-                <div className="divide-y divide-slate-100 py-1">
+                <div className="max-h-80 overflow-y-auto divide-y divide-slate-100 py-1">
                   {notifLoading && (
                     <p className="px-2 py-4 text-center text-xs text-slate-500" role="status">
                       Đang tải thông báo...
@@ -257,10 +279,21 @@ export function AdminHeader({
                   {!notifLoading && notifications.map((notif) => {
                     const isRead = notif.isRead;
                     const isSubmission = notif.type === 'NEW_SUBMISSION';
+                    const parsed = parseNotificationContent(
+                      notif.message,
+                      NOTIF_TITLES[notif.type] ?? 'Thông báo',
+                    );
                     return (
                       <div
                         key={notif.id}
-                        onClick={() => void markItemRead(notif.id)}
+                        onClick={() => {
+                          void markItemRead(notif.id);
+                          const targetView = resolveAdminNotificationView(notif);
+                          if (targetView && onNavigate) {
+                            setIsNotifOpen(false);
+                            onNavigate(targetView);
+                          }
+                        }}
                         className={`flex items-start gap-3 p-2.5 rounded-lg cursor-pointer transition ${
                           isRead ? 'opacity-60 bg-white hover:bg-slate-50' : 'bg-blue-50/40 hover:bg-blue-50'
                         }`}
@@ -276,9 +309,9 @@ export function AdminHeader({
                         </span>
                         <div className="min-w-0 flex-1">
                           <p className={`text-xs font-semibold ${isRead ? 'text-slate-600' : 'text-slate-800'}`}>
-                            {NOTIF_TITLES[notif.type]}
+                            {parsed.title}
                           </p>
-                          <p className="text-xs text-slate-500 mt-0.5">{notif.message}</p>
+                          <p className="text-xs text-slate-500 mt-0.5">{parsed.content}</p>
                           <span className="mt-1 flex items-center gap-1 text-[10px] text-slate-400">
                             <Clock size={11} /> {formatRelativeTime(notif.createdAt)}
                           </span>
@@ -344,12 +377,12 @@ export function AdminHeader({
           {isUserMenuOpen && (
             <>
               <div
-                className="fixed inset-0 z-20"
+                className="fixed inset-0 z-40"
                 onClick={() => setIsUserMenuOpen(false)}
                 aria-hidden="true"
               />
               <div
-                className="absolute right-0 z-30 mt-2 w-48 rounded-xl border border-slate-200 bg-white py-1.5 shadow-xl animate-in fade-in"
+                className="absolute right-0 z-50 mt-2 w-48 rounded-xl border border-slate-200 bg-white py-1.5 shadow-xl animate-in fade-in"
                 role="menu"
               >
                 <button

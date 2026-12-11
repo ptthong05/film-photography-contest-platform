@@ -9,6 +9,8 @@ import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
@@ -55,6 +57,7 @@ import com.example.backend.repository.VerificationEventRepository;
 import com.example.backend.security.AuthenticatedUser;
 import com.example.backend.service.AiModuleAnalysisService;
 import com.example.backend.service.PerceptualDuplicateService;
+import com.example.backend.service.PortalNotificationSyncService;
 import com.example.backend.service.SubmissionAiVerificationService;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -83,6 +86,12 @@ public class DemoSubmissionController {
     private final AiAnalysisResultRepository analysisRepository;
     private final VerificationEventRepository verificationEvents;
     private final ObjectMapper objectMapper;
+    private PortalNotificationSyncService portalNotificationSyncService;
+
+    @Autowired(required = false)
+    public void setPortalNotificationSyncService(@Lazy PortalNotificationSyncService portalNotificationSyncService) {
+        this.portalNotificationSyncService = portalNotificationSyncService;
+    }
 
     public DemoSubmissionController(
             SubmissionRepository submissions,
@@ -213,6 +222,13 @@ public class DemoSubmissionController {
         }
 
         Submission saved = submissions.saveAndFlush(submission);
+        if (portalNotificationSyncService != null) {
+            try {
+                portalNotificationSyncService.notifySubmissionCreated(saved);
+            } catch (RuntimeException ignored) {
+                // Thông báo không làm gián đoạn quá trình nộp bài
+            }
+        }
         persistAiVerificationResult(saved, mainBytes, outcome);
         return ResponseEntity.status(HttpStatus.CREATED).body(enrich(saved));
     }
