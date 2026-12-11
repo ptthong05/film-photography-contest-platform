@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { judgeService } from '../../../services/judgeService';
 import { useFetch } from '../../../hooks/useFetch';
 import { AsyncState } from './AsyncState';
@@ -39,6 +39,26 @@ export function ResultsView({ onViewDetail }: ResultsViewProps) {
   const contests = useFetch(judgeService.getContests);
   const submissions = useFetch(judgeService.getAssignedSubmissions);
   const evaluations = useFetch(judgeService.getEvaluations);
+
+  useEffect(() => {
+    const handleSync = () => {
+      void contests.refetch();
+      void submissions.refetch();
+      void evaluations.refetch();
+    };
+    window.addEventListener('filmcontest:judging-updated', handleSync);
+    window.addEventListener('filmcontest:published-results-updated', handleSync);
+    window.addEventListener('filmcontest:submissions-updated', handleSync);
+    window.addEventListener('assignmentChanged', handleSync);
+    window.addEventListener('focus', handleSync);
+    return () => {
+      window.removeEventListener('filmcontest:judging-updated', handleSync);
+      window.removeEventListener('filmcontest:published-results-updated', handleSync);
+      window.removeEventListener('filmcontest:submissions-updated', handleSync);
+      window.removeEventListener('assignmentChanged', handleSync);
+      window.removeEventListener('focus', handleSync);
+    };
+  }, [contests, submissions, evaluations]);
 
   if (!contests.data || !submissions.data || !evaluations.data) {
     const error = contests.error ?? submissions.error ?? evaluations.error;

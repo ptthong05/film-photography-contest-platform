@@ -11,7 +11,6 @@ import { OverviewView } from "./components/OverviewView";
 import { ParticipantsView } from "./components/ParticipantsView";
 import { ProfileView } from "./components/ProfileView";
 import { ReportsView } from "./components/ReportsView";
-import { ResultsView } from "./components/ResultsView";
 import { ScoringPublishView } from "./components/ScoringPublishView";
 import { Sidebar } from "./components/Sidebar";
 import { SubmissionDetailPage } from "./components/SubmissionDetailPage";
@@ -34,7 +33,6 @@ const VALID_ORGANIZER_VIEWS: OrganizerView[] = [
   "JUDGES",
   "ASSIGNMENTS",
   "ARCHIVE",
-  "RESULTS",
   "REPORTS",
   "SCORING_PUBLISH",
   "MESSAGES",
@@ -73,8 +71,6 @@ function renderView(
       return <AssignmentsView onNavigate={onNavigate} />;
     case "ARCHIVE":
       return <ArchiveView onNavigate={onNavigate} />;
-    case "RESULTS":
-      return <ResultsView onNavigate={onNavigate} />;
     case "REPORTS":
       return <ReportsView />;
     case "SCORING_PUBLISH":

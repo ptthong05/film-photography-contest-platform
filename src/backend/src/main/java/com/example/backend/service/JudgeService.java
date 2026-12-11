@@ -26,6 +26,8 @@ import com.example.backend.repository.JudgeAssignmentRepository;
 import com.example.backend.repository.JudgingCriterionRepository;
 import com.example.backend.repository.RoundRepository;
 import com.example.backend.repository.SubmissionRepository;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -66,6 +68,12 @@ public class JudgeService {
     private final EvaluationRepository evaluationRepository;
     private final JudgingCriterionRepository criterionRepository;
     private final ContestResultRepository resultRepository;
+    private PortalNotificationSyncService portalNotificationSyncService;
+
+    @Autowired(required = false)
+    public void setPortalNotificationSyncService(@Lazy PortalNotificationSyncService portalNotificationSyncService) {
+        this.portalNotificationSyncService = portalNotificationSyncService;
+    }
 
     public JudgeService(
             JudgeAssignmentRepository judgeAssignmentRepository,
@@ -212,7 +220,16 @@ public class JudgeService {
             evaluation.setFinalizedAt(Instant.now());
         }
         // Flush để @PreUpdate cập nhật updatedAt trước khi trả về
-        return EvaluationResponse.fromEntity(evaluationRepository.saveAndFlush(evaluation));
+        Evaluation saved = evaluationRepository.saveAndFlush(evaluation);
+        if (request.isFinal() && portalNotificationSyncService != null) {
+            portalNotificationSyncService.notifyEvaluationFinalized(
+                    scope.contest(),
+                    scope.submission(),
+                    judgeId,
+                    saved.getTotalScore(),
+                    saved.getComment());
+        }
+        return EvaluationResponse.fromEntity(saved);
     }
 
     /**

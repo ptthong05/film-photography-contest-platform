@@ -54,13 +54,10 @@ export function ScoringPanel({ criteria, evaluation, onSave, roundEndDate, conte
   };
 
   const handleSave = async (isFinal: boolean) => {
-    if (isFinal && !window.confirm('Sau khi gửi, phiếu chấm sẽ bị khóa và không thể chỉnh sửa. Bạn chắc chắn muốn gửi?')) {
-      return;
-    }
     setIsSaving(true);
     try {
       await onSave({ scores: scoreList, comment: comment.trim(), recommendNextRound, isFinal });
-      setToast({ id: Date.now(), type: 'success', message: isFinal ? 'Đã gửi đánh giá chính thức thành công.' : 'Đã lưu nháp đánh giá.' });
+      setToast({ id: Date.now(), type: 'success', message: isFinal ? 'Chấm thành công' : 'Đã lưu nháp đánh giá.' });
     } catch (err) {
       setToast({ id: Date.now(), type: 'error', message: err instanceof Error ? err.message : 'Không thể lưu phiếu chấm' });
     } finally {

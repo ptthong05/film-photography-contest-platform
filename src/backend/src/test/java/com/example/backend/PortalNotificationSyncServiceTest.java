@@ -170,6 +170,31 @@ class PortalNotificationSyncServiceTest {
         verify(notificationService).notify(eq("j-9"), eq(NotificationType.SYSTEM_MESSAGE), contains("[Công bố kết quả]"));
     }
 
+    @Test
+    void notifiesOrganizerAndJudgeWhenEvaluationFinalized() {
+        Contest contest = contest(20L, "Monochrome Street", LocalDateTime.now().minusDays(3), LocalDateTime.now().plusDays(4));
+        contest.setCreatedById("org-1");
+        User organizer = user("org-1", "Ban tổ chức A", Role.ORGANIZER);
+        User judge = user("j-2", "Trần Thị Bình", Role.JUDGE);
+        Submission sub = new Submission();
+        sub.setContestId("20");
+        sub.setTitle("Ánh sáng sớm");
+
+        when(userRepository.findById("org-1")).thenReturn(Optional.of(organizer));
+        when(userRepository.findById("j-2")).thenReturn(Optional.of(judge));
+
+        syncService.notifyEvaluationFinalized(contest, sub, "j-2", 8.8, "Bố cục chặt chẽ và ánh sáng film đẹp");
+
+        verify(notificationService).notify(
+                eq("org-1"),
+                eq(NotificationType.SYSTEM_MESSAGE),
+                contains("[Giám khảo đã chấm xong] Giám khảo Trần Thị Bình"));
+        verify(notificationService).notify(
+                eq("j-2"),
+                eq(NotificationType.SYSTEM_MESSAGE),
+                contains("[Đã hoàn tất chấm bài]"));
+    }
+
     private static User user(String id, String name, Role role) {
         User u = new User();
         u.setId(id);

@@ -6,7 +6,6 @@ export type OrganizerView =
   | "JUDGES"
   | "ASSIGNMENTS"
   | "ARCHIVE"
-  | "RESULTS"
   | "REPORTS"
   | "SCORING_PUBLISH"
   | "MESSAGES"

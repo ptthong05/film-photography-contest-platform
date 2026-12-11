@@ -39,24 +39,20 @@ export const ORGANIZER_PAGE_INFO: Record<OrganizerView, { title: string; descrip
     title: "7. Kho dữ liệu",
     description: "Lưu trữ và tra cứu các bài thi và tác phẩm xuất sắc",
   },
-  RESULTS: {
-    title: "8. Bảng kết quả",
-    description: "Tổng hợp kết quả đánh giá và xếp hạng giải thưởng",
-  },
   REPORTS: {
-    title: "9. Báo cáo thống kê",
+    title: "8. Báo cáo thống kê",
     description: "Báo cáo chi tiết các số liệu và thống kê hoạt động",
   },
   SCORING_PUBLISH: {
-    title: "10. Chấm điểm & Công bố",
+    title: "9. Chấm điểm & Công bố",
     description: "Theo dõi điểm số từ Giám khảo và công bố kết quả đến giao diện Thí sinh",
   },
   MESSAGES: {
-    title: "11. Tin nhắn & Thông báo",
+    title: "10. Tin nhắn & Thông báo",
     description: "Thông báo từ Quản trị viên, đơn đăng ký, bài dự thi và nhắc hạn",
   },
   PROFILE: {
-    title: "12. Hồ sơ cá nhân",
+    title: "11. Hồ sơ cá nhân",
     description: "Quản lý thông tin tài khoản ban tổ chức",
   },
   CREATE_CONTEST: {
