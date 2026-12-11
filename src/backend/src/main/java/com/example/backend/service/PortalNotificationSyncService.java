@@ -414,6 +414,40 @@ public class PortalNotificationSyncService {
     }
 
     @Transactional
+    public void notifyEvaluationFinalized(
+            Contest contest,
+            Submission submission,
+            String judgeId,
+            double totalScore,
+            String comment) {
+        if (contest == null || submission == null) {
+            return;
+        }
+        String judgeName = resolveUserDisplayName(judgeId, "Giám khảo");
+        String scoreText = String.format(java.util.Locale.US, "%.1f", totalScore);
+        String trimmedComment = comment == null ? "" : comment.trim();
+        String commentPreview = trimmedComment.isEmpty()
+                ? ""
+                : " · Nhận xét: \"" + (trimmedComment.length() > 120
+                        ? trimmedComment.substring(0, 117) + "..."
+                        : trimmedComment) + "\"";
+
+        String organizerMsg = String.format(
+                "[Giám khảo đã chấm xong] Giám khảo %s vừa hoàn tất chấm bài \"%s\" (Cuộc thi \"%s\" · Điểm: %s/10)%s.",
+                judgeName, submission.getTitle(), contest.getTitle(), scoreText, commentPreview);
+        for (String organizerId : resolveOrganizerRecipients(contest)) {
+            notificationService.notify(organizerId, NotificationType.SYSTEM_MESSAGE, organizerMsg);
+        }
+
+        if (judgeId != null && !judgeId.isBlank()) {
+            String judgeMsg = String.format(
+                    "[Đã hoàn tất chấm bài] Bạn đã hoàn tất chấm bài \"%s\" (Cuộc thi \"%s\" · Điểm: %s/10). Điểm và nhận xét đã được ghi nhận tại mục Kết quả.",
+                    submission.getTitle(), contest.getTitle(), scoreText);
+            notificationService.notify(judgeId, NotificationType.SYSTEM_MESSAGE, judgeMsg);
+        }
+    }
+
+    @Transactional
     public void notifyParticipantRegistered(User user) {
         if (user == null || user.getRole() != Role.PARTICIPANT) {
             return;

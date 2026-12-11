@@ -43,7 +43,9 @@ export function EvaluatedTable({ submissions, evaluations, onViewDetail }: Evalu
                   <StatusBadge kind="custom" label="Đã gửi" tone="emerald" />
                 </td>
                 <td className="max-w-xs px-3 py-3 text-slate-600">
-                  <p className="truncate" title={evaluation?.comment}>{evaluation?.comment}</p>
+                  <p className="line-clamp-2 text-xs leading-relaxed text-slate-700" title={evaluation?.comment || undefined}>
+                    {evaluation?.comment?.trim() ? evaluation.comment : '—'}
+                  </p>
                 </td>
                 <td className="px-3 py-3 text-slate-600">{submission.evaluatedAt ? formatDate(submission.evaluatedAt) : '–'}</td>
                 <td className="px-3 py-3 text-center">

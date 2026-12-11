@@ -94,6 +94,9 @@ function toAssignedSubmission(item: ApiAssignedSubmission): AssignedSubmission {
   return {
     ...item,
     imageUrls: (item.imageUrls ?? []).map(resolveJudgeAssetUrl),
+    thumbnailUrls: (item.thumbnailUrls ?? []).map(resolveJudgeAssetUrl),
+    negativeUrls: (item.negativeUrls ?? []).map(resolveJudgeAssetUrl),
+    contactSheetUrl: item.contactSheetUrl ? resolveJudgeAssetUrl(item.contactSheetUrl) : null,
     metadata: toFilmMetadata(item.metadata),
   };
 }
@@ -109,10 +112,12 @@ function notifyNotificationsChanged() {
   }
 }
 
-/** Báo cho các màn hình đang mở (danh sách bài, trang chấm) tải lại sau khi lưu phiếu */
+/** Báo cho các màn hình đang mở (danh sách bài, trang chấm, thông báo) tải lại sau khi lưu phiếu */
 function notifyJudgingUpdated() {
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new Event('filmcontest:judging-updated'));
+    window.dispatchEvent(new Event('notificationsChanged'));
+    window.dispatchEvent(new Event('filmcontest:judge-notifications-changed'));
   }
 }
 const JUDGE_PROFILE_STORAGE_KEY = 'judge_profile';

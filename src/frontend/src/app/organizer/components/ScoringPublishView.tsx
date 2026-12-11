@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { CheckCircle2, ChevronDown, Clock, FileImage, Megaphone, RefreshCw, RotateCcw, Search, Trophy, X } from "lucide-react";
+import { CheckCircle2, Clock, FileImage, Megaphone, RefreshCw, RotateCcw, Search, Trophy, X } from "lucide-react";
 import { StateMessage } from "../../../components/StateMessage";
 import { Toast, type ToastNotice } from "../../../components/Toast";
 import { useFetch } from "../../../hooks/useFetch";
@@ -21,7 +21,6 @@ export function ScoringPublishView() {
   const [selectedContestId, setSelectedContestId] = useState<string>("ALL");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("ALL");
   const [keyword, setKeyword] = useState("");
-  const [expandedId, setExpandedId] = useState<string | null>(null);
   const [isWorking, setIsWorking] = useState(false);
   const [scoringError, setScoringError] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastNotice | null>(null);
@@ -58,9 +57,17 @@ export function ScoringPublishView() {
     };
     window.addEventListener("filmcontest:submissions-updated", refresh);
     window.addEventListener("filmcontest:contests-updated", refresh);
+    window.addEventListener("filmcontest:judging-updated", refresh);
+    window.addEventListener("assignmentChanged", refresh);
+    window.addEventListener("notificationsChanged", refresh);
+    window.addEventListener("focus", refresh);
     return () => {
       window.removeEventListener("filmcontest:submissions-updated", refresh);
       window.removeEventListener("filmcontest:contests-updated", refresh);
+      window.removeEventListener("filmcontest:judging-updated", refresh);
+      window.removeEventListener("assignmentChanged", refresh);
+      window.removeEventListener("notificationsChanged", refresh);
+      window.removeEventListener("focus", refresh);
     };
   }, [contestsQuery, loadAllScorings]);
 
@@ -86,14 +93,14 @@ export function ScoringPublishView() {
 
   const publish = async () => {
     if (!selectedScoring) return;
-    if (!window.confirm(`Công bố điểm cuộc thi "${selectedScoring.contestTitle}" với ${evaluated.length} bài đã chấm? Các bài đã có điểm sẽ chuyển sang tab Kết quả cùng các giải, và 4 giải đầu (Giải 1, Giải 2, Giải 3, Giải 4) sẽ được lưu vào Kho dữ liệu.`)) return;
+    if (!window.confirm(`Công bố điểm cuộc thi "${selectedScoring.contestTitle}" với ${evaluated.length} bài đã chấm? Kết quả và giải thưởng sẽ được công bố công khai cho Thí sinh & Giám khảo, và 4 giải đầu (Giải 1, Giải 2, Giải 3, Giải 4) sẽ được lưu vào Kho dữ liệu.`)) return;
     setIsWorking(true);
     try {
       const scoring = await organizerJudgingService.publish(selectedScoring.contestId, []);
       setScorings((current) => ({ ...current, [scoring.contestId]: scoring }));
       window.dispatchEvent(new Event("filmcontest:published-results-updated"));
       window.dispatchEvent(new Event("filmcontest:submissions-updated"));
-      showToast("Đã công bố điểm và cập nhật tab Kết quả & Kho dữ liệu", "success");
+      showToast("Đã công bố điểm cho Thí sinh & Giám khảo và lưu vào Kho dữ liệu", "success");
     } catch (err: unknown) {
       showToast(errorMessage(err, "Không công bố được điểm cuộc thi"), "error");
     } finally {
@@ -135,7 +142,7 @@ export function ScoringPublishView() {
       <Toast toast={toast} onClose={() => setToast(null)} />
       <OrganizerPageHeader
         title="Chấm điểm & Công bố điểm"
-        description="Theo dõi điểm trung bình các bài đã duyệt từ Giám khảo. Sau khi bấm Công bố điểm, bài đã có điểm sẽ chuyển sang tab Kết quả cùng các giải và 4 giải đầu (Giải 1–4) được lưu vào Kho dữ liệu."
+        description="Theo dõi điểm trung bình và nhận xét từ Giám khảo. Sau khi bấm Công bố điểm, kết quả xếp hạng được công bố tới Thí sinh & Giám khảo và 4 giải đầu (Giải 1–4) được lưu vào Kho dữ liệu."
         action={headerAction}
       />
 
@@ -208,7 +215,6 @@ export function ScoringPublishView() {
           <div className="divide-y divide-slate-100">
             {filteredItems.map((item) => {
               const rowKey = `${item.contestId}-${item.submission.id}`;
-              const isExpanded = expandedId === rowKey;
               return (
                 <article key={rowKey} className="p-5 transition hover:bg-slate-50/60">
                   <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
@@ -226,11 +232,6 @@ export function ScoringPublishView() {
                           Thí sinh: <strong className="text-slate-700">{item.authorName ?? "—"}</strong> · Cuộc thi: <span className="font-semibold text-slate-800">{item.contestTitle}</span>{item.roundName ? ` · ${item.roundName}` : ""}
                         </p>
                         <p className="mt-1 text-xs text-slate-500">Phiếu chính thức: <b>{item.finalizedCount}</b> / {item.assignedJudgeCount} giám khảo được phân công</p>
-                        {item.judgeScores.length > 0 && (
-                          <button type="button" onClick={() => setExpandedId(isExpanded ? null : rowKey)} className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-blue-700">
-                            <ChevronDown size={14} className={isExpanded ? "rotate-180" : ""} /> {isExpanded ? "Ẩn" : "Xem"} điểm và nhận xét từng giám khảo
-                          </button>
-                        )}
                       </div>
                     </div>
 
@@ -252,8 +253,9 @@ export function ScoringPublishView() {
                     </div>
                   </div>
 
-                  {isExpanded && (
+                  {item.judgeScores.length > 0 && (
                     <div className="mt-3 space-y-2 rounded-xl border border-blue-100/70 bg-blue-50/50 p-3">
+                      <p className="text-[11px] font-bold uppercase tracking-wide text-blue-800">Điểm &amp; nhận xét của Giám khảo</p>
                       {item.judgeScores.map((score) => (
                         <div key={score.judgeId} className="text-xs text-slate-700">
                           <p><b>{score.judgeName ?? "Giám khảo"}</b>: <b className="text-blue-700">{score.totalScore.toFixed(1)}</b>/10{score.recommendNextRound ? " · đề xuất vào vòng sau" : ""}</p>

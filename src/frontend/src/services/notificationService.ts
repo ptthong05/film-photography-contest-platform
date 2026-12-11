@@ -72,14 +72,19 @@ export function resolveOrganizerNotificationView(notif: {
   content?: string;
 }): 'SUBMISSIONS' | 'PARTICIPANTS' | 'CONTESTS' | 'SCORING_PUBLISH' | null {
   const text = notificationTextOf(notif);
+  if (
+    text.includes('giám khảo đã chấm') ||
+    text.includes('hoàn tất chấm bài') ||
+    text.includes('công bố kết quả') ||
+    text.includes('hạn chấm')
+  ) {
+    return 'SCORING_PUBLISH';
+  }
   if (notif.type === 'NEW_SUBMISSION' || text.includes('bài dự thi') || text.includes('nộp tác phẩm')) {
     return 'SUBMISSIONS';
   }
   if (text.includes('đơn đăng ký') || text.includes('đăng ký thí sinh') || text.includes('chờ duyệt')) {
     return 'PARTICIPANTS';
-  }
-  if (text.includes('công bố kết quả') || text.includes('hạn chấm')) {
-    return 'SCORING_PUBLISH';
   }
   if (text.includes('hết hạn nhận bài') || text.includes('cuộc thi mới')) {
     return 'CONTESTS';
@@ -119,7 +124,7 @@ export function resolveJudgeNotificationView(notif: {
   content?: string;
 }): 'ASSIGNED' | 'CONTESTS' | 'RESULTS' | null {
   const text = notificationTextOf(notif);
-  if (text.includes('công bố kết quả')) {
+  if (text.includes('công bố kết quả') || text.includes('hoàn tất chấm bài') || text.includes('mục kết quả')) {
     return 'RESULTS';
   }
   if (notif.type === 'CRITERIA_UPDATE' || text.includes('tiêu chí') || text.includes('phân công cuộc thi mới')) {
