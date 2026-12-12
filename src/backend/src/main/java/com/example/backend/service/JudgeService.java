@@ -107,7 +107,9 @@ public class JudgeService {
                 .sorted(Comparator.comparingInt(JudgingCriterion::getDisplayOrder))
                 .collect(Collectors.groupingBy(JudgingCriterion::getContestId));
 
-        return scopesByContest.values().stream().map(scopes -> {
+        return scopesByContest.values().stream()
+                .sorted((a, b) -> Long.compare(b.get(0).contest().getId(), a.get(0).contest().getId()))
+                .map(scopes -> {
             Contest contest = scopes.get(0).contest();
             Round currentRound = scopes.stream()
                     .map(AssignedScope::round)
@@ -140,7 +142,10 @@ public class JudgeService {
 
     /** Toàn bộ phiếu chấm của giám khảo (trang Kết quả / Thống kê) */
     public List<EvaluationResponse> getEvaluations(String judgeId) {
-        return evaluationRepository.findByJudgeId(judgeId).stream().map(EvaluationResponse::fromEntity).toList();
+        return evaluationRepository.findByJudgeId(judgeId).stream()
+                .sorted(Comparator.comparing(Evaluation::getUpdatedAt, Comparator.nullsLast(Comparator.reverseOrder())))
+                .map(EvaluationResponse::fromEntity)
+                .toList();
     }
 
     /** Các phiếu đã chốt của chính giám khảo cho bài này, theo thứ tự vòng */
@@ -323,7 +328,11 @@ public class JudgeService {
 
     private List<JudgeSubmissionResponse> toResponses(String judgeId, List<AssignedScope> scopes) {
         Map<String, Evaluation> evaluationByKey = evaluationsByKey(judgeId);
-        return scopes.stream().map(scope -> {
+        return scopes.stream()
+                .sorted(Comparator.comparing(
+                        (AssignedScope s) -> s.submission().getCreatedAt(),
+                        Comparator.nullsLast(Comparator.reverseOrder())))
+                .map(scope -> {
             Submission submission = scope.submission();
             Evaluation evaluation = evaluationByKey.get(key(submission.getId(), scope.round().getId()));
             boolean isFinalized = evaluation != null && evaluation.getStatus() == EvaluationStatus.FINALIZED;

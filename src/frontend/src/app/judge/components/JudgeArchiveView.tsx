@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Award,
   CalendarDays,
@@ -20,7 +20,7 @@ import { AWARD_LEVEL } from "../../../utils/awardLevels";
 import { AsyncState } from "./AsyncState";
 
 type PrizeFilter = "ALL" | AwardLevel;
-const PAGE_SIZE = 8;
+const PAGE_SIZE = 15;
 
 const PRIZE_TABS: { value: PrizeFilter; label: string }[] = [
   { value: "ALL", label: "Tất cả" },
@@ -55,6 +55,20 @@ export function JudgeArchiveView() {
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<AwardArchiveItem | null>(null);
   const { data, isLoading, error, refetch } = useFetch(judgeService.getAwardArchive);
+
+  useEffect(() => {
+    const handleSync = () => {
+      void refetch();
+    };
+    window.addEventListener("filmcontest:published-results-updated", handleSync);
+    window.addEventListener("filmcontest:submissions-updated", handleSync);
+    window.addEventListener("focus", handleSync);
+    return () => {
+      window.removeEventListener("filmcontest:published-results-updated", handleSync);
+      window.removeEventListener("filmcontest:submissions-updated", handleSync);
+      window.removeEventListener("focus", handleSync);
+    };
+  }, [refetch]);
   const archives = useMemo(() => data ?? [], [data]);
 
   const contests = useMemo(

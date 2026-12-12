@@ -12,6 +12,7 @@ import { FaqSection } from './components/FaqSection';
 import { ContestStepsGuideSection } from './components/ContestStepsGuideSection';
 import { Footer } from './components/Footer';
 import { ContestDetailModal } from './components/ContestDetailModal';
+import { FloatingSocialButtons } from './components/FloatingSocialButtons';
 
 interface HomePageProps {
   onSelectPortal: (portal: Portal) => void;
@@ -19,7 +20,6 @@ interface HomePageProps {
   onOpenContestDetail?: (contestId: string) => void;
   onOpenPhotoDetail?: (photoId: string) => void;
   onOpenArticleDetail?: (articleId: string) => void;
-  onOpenAuthorProfile?: (authorName: string) => void;
   onViewAllArticles?: () => void;
 }
 
@@ -29,7 +29,6 @@ export default function HomePage({
   onOpenContestDetail,
   onOpenPhotoDetail,
   onOpenArticleDetail,
-  onOpenAuthorProfile,
   onViewAllArticles,
 }: HomePageProps) {
   const [activeTab, setActiveTab] = useState<string>('Trang chủ');
@@ -150,18 +149,6 @@ export default function HomePage({
         <div id="home-leaderboard">
           <LeaderboardSection
             onViewAll={() => onSelectPortal('LEADERBOARD')}
-            onSelectAuthor={(authorName) => {
-              if (onOpenAuthorProfile) {
-                onOpenAuthorProfile(authorName);
-              } else {
-                // Fallback khi HomePage được render độc lập (không qua root):
-                // giữ hành vi cũ để không gãy luồng điều hướng.
-                try {
-                  localStorage.setItem('film_contest_selected_author_name', authorName);
-                } catch {}
-                onSelectPortal('AUTHOR_PROFILE');
-              }
-            }}
           />
         </div>
 
@@ -180,6 +167,9 @@ export default function HomePage({
 
       {/* 10. Footer */}
       <Footer onSelectPortal={onSelectPortal} onGoHome={() => handleNavigateTab('Trang chủ')} />
+
+      {/* 3 nút mạng xã hội chuyển động góc phải Home */}
+      <FloatingSocialButtons />
 
       {/* Interactive Contest Detail Modal */}
       {selectedContest && (

@@ -29,7 +29,7 @@ const FILTER_TABS: { value: StatusFilter; label: string }[] = [
   { value: "UPCOMING", label: "Sắp diễn ra" },
   { value: "ENDED", label: "Đã kết thúc" },
 ];
-const PAGE_SIZE = 5;
+const PAGE_SIZE = 15;
 const NUMBER_FORMAT = new Intl.NumberFormat("vi-VN");
 
 export function ContestsView({ onNavigate }: OrganizerViewProps) {

@@ -3,12 +3,13 @@ import type { Portal } from '../../../../types/portal';
 import { Navbar } from '../Navbar';
 import { Footer } from '../Footer';
 import {
+  DEFAULT_TERMS_PAGE_CONFIG,
+  useSystemConfig,
+} from '../../../../services/systemConfigService';
+import {
   FileText,
   ChevronRight,
-  ShieldCheck,
-  Camera,
   AlertCircle,
-  CheckCircle2,
   Clock,
   Printer,
   BookOpen,
@@ -20,68 +21,12 @@ interface TermsPageProps {
   onOpenAuth: (mode: 'LOGIN' | 'REGISTER') => void;
 }
 
-// Cấu trúc nội dung có thể quản lý qua CMS Admin sau này
-export const TERMS_PAGE_CONTENT = {
-  title: 'Điều khoản sử dụng dịch vụ',
-  lastUpdated: '15/10/2025',
-  version: '2.1.0',
-  description:
-    'Chào mừng bạn đến với FilmContest. Vui lòng đọc kỹ các điều khoản dưới đây trước khi đăng ký tài khoản, gửi tác phẩm dự thi hoặc tham gia tương tác trên nền tảng của chúng tôi.',
-  sections: [
-    {
-      id: 'chap-thuan',
-      title: '1. Chấp thuận điều khoản',
-      content:
-        'Khi truy cập và sử dụng bất kỳ tính năng nào của nền tảng FilmContest, bạn đồng ý tuân thủ toàn bộ các điều khoản, quy chế cuộc thi và chính sách liên quan được công bố trên trang web. Nếu không đồng ý với bất kỳ điều khoản nào, vui lòng ngừng sử dụng dịch vụ ngay lập tức.',
-    },
-    {
-      id: 'tai-khoan',
-      title: '2. Tài khoản người dùng & Bảo mật',
-      content:
-        'Người tham gia cần cung cấp thông tin chính xác, cập nhật khi đăng ký tài khoản. Bạn có trách nhiệm bảo mật mật khẩu và chịu mọi trách nhiệm phát sinh từ các hoạt động diễn ra dưới tài khoản của mình. FilmContest có quyền tạm khóa hoặc chấm dứt tài khoản nếu phát hiện hành vi mạo danh hoặc khai báo gian dối.',
-    },
-    {
-      id: 'tac-pham',
-      title: '3. Quy định về tác phẩm ảnh phim dự thi',
-      content:
-        'Tất cả ảnh gửi tham gia các cuộc thi trên hệ thống bắt buộc phải được chụp bằng máy ảnh cơ/phim quang học (35mm, 120, Large Format, Instant film...). Nghiêm cấm mọi hình thức nộp ảnh tạo bởi AI (trí tuệ nhân tạo tạo sinh) hoặc ảnh chụp kỹ thuật số thuần túy qua filter giả lập phim. Ban tổ chức bảo lưu quyền yêu cầu nộp file scan âm bản hoặc ảnh chụp cuộn film âm bản để đối soát khi cần thiết.',
-    },
-    {
-      id: 'ban-quyen',
-      title: '4. Bản quyền tác giả & Quyền sử dụng hình ảnh',
-      content:
-        'Tác giả dự thi giữ 100% quyền sở hữu trí tuệ và bản quyền đối với tác phẩm của mình. Khi nộp ảnh vào cuộc thi, tác giả cấp cho Ban tổ chức FilmContest quyền sử dụng tác phẩm phi thương mại nhằm mục đích: trưng bày triển lãm, đăng tải vinh danh trên website/mạng xã hội và quảng bá cho cuộc thi (luôn kèm tên tác giả).',
-    },
-    {
-      id: 'cham-diem',
-      title: '5. Quy trình chấm điểm & Trao giải',
-      content:
-        'Hội đồng giám khảo chấm điểm dựa trên tiêu chí nghệ thuật, kỹ thuật phơi sáng và câu chuyện truyền tải. Quyết định cuối cùng của Ban giám khảo và Ban tổ chức là quyết định có hiệu lực cao nhất. Giải thưởng sẽ được trao đúng thể lệ đã công bố sau khi hoàn tất thủ tục xác minh danh tính.',
-    },
-    {
-      id: 'nghiem-cam',
-      title: '6. Các hành vi bị nghiêm cấm',
-      content:
-        'Người dùng không được phép: (a) Sử dụng bot, công cụ tự động để buff lượt bình chọn hoặc tim; (b) Nộp tác phẩm vi phạm thuần phong mỹ tục, pháp luật hiện hành hoặc sao chép của người khác; (c) Quấy rối, công kích các thí sinh hoặc giám khảo khác trên phần bình luận.',
-    },
-    {
-      id: 'trach-nhiem',
-      title: '7. Giới hạn trách nhiệm pháp lý',
-      content:
-        'FilmContest nỗ lực tối đa để duy trì tính liên tục và ổn định của nền tảng, tuy nhiên không chịu trách nhiệm đối với các sự cố bất khả kháng như đường truyền mạng, máy chủ gián đoạn hoặc tổn thất dữ liệu do bên thứ ba gây ra.',
-    },
-    {
-      id: 'thay-doi',
-      title: '8. Sửa đổi điều khoản',
-      content:
-        'Chúng tôi có thể cập nhật các điều khoản này theo thời gian để phù hợp với định hướng phát triển và quy định pháp luật. Mọi thay đổi lớn sẽ được thông báo trên trang chủ và gửi email thông báo tới thành viên.',
-    },
-  ],
-};
+export const TERMS_PAGE_CONTENT = DEFAULT_TERMS_PAGE_CONFIG;
 
 export function TermsPage({ onGoHome, onSelectPortal, onOpenAuth }: TermsPageProps) {
-  const content = TERMS_PAGE_CONTENT;
-  const [activeSection, setActiveSection] = useState<string>(content.sections[0].id);
+  const systemConfig = useSystemConfig();
+  const content = systemConfig.termsPage;
+  const [activeSection, setActiveSection] = useState<string>(content.sections[0]?.id ?? '');
 
   // Scroll spy: tự động cập nhật activeSection khi cuộn trang
   useEffect(() => {
@@ -229,7 +174,7 @@ export function TermsPage({ onGoHome, onSelectPortal, onOpenAuth }: TermsPagePro
               ))}
 
               <div className="pt-6 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-500">
-                <span>© 2025 FilmContest. Mọi quyền được bảo lưu.</span>
+                <span>© 2026 {systemConfig.platformName}. Mọi quyền được bảo lưu.</span>
                 <button
                   onClick={() => window.print()}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700 font-medium transition-colors cursor-pointer"

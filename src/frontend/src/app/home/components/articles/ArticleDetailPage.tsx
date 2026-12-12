@@ -3,7 +3,7 @@ import type { Portal } from '../../../../types/portal';
 import { Navbar } from '../Navbar';
 import { Footer } from '../Footer';
 import type { ArticleItem } from './data';
-import { ARTICLES_DATA, ALL_ARTICLES_LIST, getUnifiedArticleById } from './data';
+import { ARTICLES_DATA, getAllUnifiedArticles, getUnifiedArticleById } from './data';
 import { articleService, mapApiArticleToUi } from '../../../../services/articleService';
 import {
   ChevronRight,
@@ -49,6 +49,7 @@ export function ArticleDetailPage({
   const fallbackArticle: ArticleItem =
     getUnifiedArticleById(articleId) || ARTICLES_DATA[articleId] || ARTICLES_DATA['5-meo-chup-phim'];
   const [article, setArticle] = useState<ArticleItem>(fallbackArticle);
+  const [allArticles, setAllArticles] = useState<ArticleItem[]>(() => getAllUnifiedArticles());
   const [activeTocId, setActiveTocId] = useState<string>(fallbackArticle.toc[0]?.id || '');
   const [likesCount, setLikesCount] = useState<number>(fallbackArticle.likes);
 
@@ -59,6 +60,16 @@ export function ArticleDetailPage({
       setArticle(localMatch);
       setLikesCount(localMatch.likes);
     }
+    void articleService
+      .getPublishedArticles()
+      .then((apiItems) => {
+        if (!mounted || !Array.isArray(apiItems) || apiItems.length === 0) return;
+        const dbArticles = apiItems.map((item) => mapApiArticleToUi(item));
+        const titles = new Set(dbArticles.map((a) => a.title.toLowerCase()));
+        const editorial = getAllUnifiedArticles().filter((a) => !titles.has(a.title.toLowerCase()));
+        setAllArticles([...dbArticles, ...editorial]);
+      })
+      .catch(() => undefined);
     const numericId = Number(articleId);
     if (!Number.isNaN(numericId) && Number.isInteger(numericId) && numericId > 0) {
       void articleService
@@ -142,13 +153,13 @@ export function ArticleDetailPage({
   };
 
   // Find previous and next articles
-  const currentIndex = ALL_ARTICLES_LIST.findIndex((a) => a.id === article.id);
-  const prevArticle = currentIndex > 0 ? ALL_ARTICLES_LIST[currentIndex - 1] : null;
+  const currentIndex = allArticles.findIndex((a) => a.id === article.id);
+  const prevArticle = currentIndex > 0 ? allArticles[currentIndex - 1] : null;
   const nextArticle =
-    currentIndex < ALL_ARTICLES_LIST.length - 1 ? ALL_ARTICLES_LIST[currentIndex + 1] : null;
+    currentIndex >= 0 && currentIndex < allArticles.length - 1 ? allArticles[currentIndex + 1] : null;
 
   // Related articles (different from current)
-  const relatedArticles = ALL_ARTICLES_LIST.filter((a) => a.id !== article.id).slice(0, 3);
+  const relatedArticles = allArticles.filter((a) => a.id !== article.id).slice(0, 3);
 
   // Font size modifier classes
   const contentFontSizeClass =

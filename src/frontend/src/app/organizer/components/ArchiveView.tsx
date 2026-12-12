@@ -15,7 +15,7 @@ import { getOrganizerPublishedArchives, type StoredOrganizerArchiveItem } from "
 
 type PrizeFilter = "ALL" | AwardLevel;
 type ArchiveItem = { result: ContestResult; contest: Contest; submission?: Submission; year: number; imageUrl?: string };
-const PAGE_SIZE = 10;
+const PAGE_SIZE = 15;
 const PRIZE_TABS: { value: PrizeFilter; label: string }[] = [
   { value: "ALL", label: "Tất cả" },
   { value: "FIRST", label: "Giải 1 (Nhất)" },
@@ -153,12 +153,7 @@ export function ArchiveView({ onNavigate }: OrganizerViewProps) {
     setError(null);
     try {
       const apiRecords = await organizerJudgingService.getAwardArchive();
-      const mapped = apiRecords.map(fromAwardRecord);
-      const seenIds = new Set(mapped.map((item) => item.submission?.id || item.result.id));
-      const extras = localItems.filter(
-        (item) => item && item.result && item.contest && !seenIds.has(item.submission?.id || item.result.id),
-      );
-      setArchive([...mapped, ...extras]);
+      setArchive(apiRecords.map(fromAwardRecord));
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Không tải được kho dữ liệu giải thưởng.");
       setArchive(localItems.filter((item) => item && item.result && item.contest));
@@ -175,10 +170,12 @@ export function ArchiveView({ onNavigate }: OrganizerViewProps) {
     window.addEventListener("storage", handleUpdate);
     window.addEventListener("filmcontest:published-results-updated", handleUpdate);
     window.addEventListener("filmcontest:submissions-updated", handleUpdate);
+    window.addEventListener("focus", handleUpdate);
     return () => {
       window.removeEventListener("storage", handleUpdate);
       window.removeEventListener("filmcontest:published-results-updated", handleUpdate);
       window.removeEventListener("filmcontest:submissions-updated", handleUpdate);
+      window.removeEventListener("focus", handleUpdate);
     };
   }, [loadArchive]);
 

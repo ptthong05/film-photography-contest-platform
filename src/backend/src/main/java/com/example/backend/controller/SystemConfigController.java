@@ -5,6 +5,7 @@ import com.example.backend.entity.SystemSetting;
 import com.example.backend.repository.ActivityLogRepository;
 import com.example.backend.repository.SystemSettingRepository;
 import com.example.backend.security.AuthenticatedUser;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.PostConstruct;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
@@ -21,6 +22,8 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
 
 /**
  * Lưu và đọc cấu hình hệ thống thật trong bảng system_settings (MySQL) để áp dụng đồng loạt
@@ -43,6 +46,55 @@ public class SystemConfigController {
     private static final String KEY_NOTIFY_REG = "notify.user-registration";
     private static final String KEY_NOTIFY_PUBLISH = "notify.contest-published";
     private static final String KEY_NOTIFY_SECURITY = "notify.security-events";
+    private static final String KEY_TERMS_JSON = "cms.terms-page";
+    private static final String KEY_PRIVACY_JSON = "cms.privacy-page";
+    private static final String KEY_CONTACT_JSON = "cms.contact-page";
+
+    public record LegalSectionDto(
+            String id,
+            String title,
+            String content
+    ) {
+    }
+
+    public record TermsPageDto(
+            String title,
+            String lastUpdated,
+            String version,
+            String description,
+            List<LegalSectionDto> sections
+    ) {
+    }
+
+    public record PrivacyPageDto(
+            String title,
+            String lastUpdated,
+            String version,
+            String description,
+            String dpoEmail,
+            List<LegalSectionDto> sections
+    ) {
+    }
+
+    public record ContactPageDto(
+            String title,
+            String subtitle,
+            String hotlineTitle,
+            String hotlineValue,
+            String hotlineSubtext,
+            String supportTitle,
+            String supportEmail,
+            String supportSubtext,
+            String partnerTitle,
+            String partnerEmail,
+            String partnerSubtext,
+            String officeTitle,
+            String officeAddress,
+            String officeSubtext,
+            String workingHours,
+            String hotlineNotice
+    ) {
+    }
 
     public record SystemConfigDto(
             @NotBlank(message = "Tên hệ thống không được để trống")
@@ -69,12 +121,16 @@ public class SystemConfigController {
             boolean allowMultipleDevices,
             boolean notifyUserRegistration,
             boolean notifyContestPublished,
-            boolean notifySecurityEvents
+            boolean notifySecurityEvents,
+            TermsPageDto termsPage,
+            PrivacyPageDto privacyPage,
+            ContactPageDto contactPage
     ) {
     }
 
     private final SystemSettingRepository settingRepository;
     private final ActivityLogRepository activityLogRepository;
+    private ObjectMapper objectMapper = new ObjectMapper();
     private JdbcTemplate jdbcTemplate;
 
     public SystemConfigController(
@@ -87,6 +143,13 @@ public class SystemConfigController {
     @Autowired(required = false)
     public void setJdbcTemplate(JdbcTemplate jdbcTemplate) {
         this.jdbcTemplate = jdbcTemplate;
+    }
+
+    @Autowired(required = false)
+    public void setObjectMapper(ObjectMapper objectMapper) {
+        if (objectMapper != null) {
+            this.objectMapper = objectMapper;
+        }
     }
 
     /** Bảo đảm cột setting_value trên MySQL đủ lớn để lưu logoDataUrl và mô tả dài. */
@@ -127,6 +190,15 @@ public class SystemConfigController {
         saveKey(KEY_NOTIFY_REG, String.valueOf(request.notifyUserRegistration()));
         saveKey(KEY_NOTIFY_PUBLISH, String.valueOf(request.notifyContestPublished()));
         saveKey(KEY_NOTIFY_SECURITY, String.valueOf(request.notifySecurityEvents()));
+        if (request.termsPage() != null) {
+            saveJson(KEY_TERMS_JSON, request.termsPage());
+        }
+        if (request.privacyPage() != null) {
+            saveJson(KEY_PRIVACY_JSON, request.privacyPage());
+        }
+        if (request.contactPage() != null) {
+            saveJson(KEY_CONTACT_JSON, request.contactPage());
+        }
 
         ActivityLog log = new ActivityLog();
         log.setActorId(admin == null ? "ADMIN" : admin.id());
@@ -155,7 +227,10 @@ public class SystemConfigController {
                 readBool(KEY_MULTI_DEVICE, false),
                 readBool(KEY_NOTIFY_REG, true),
                 readBool(KEY_NOTIFY_PUBLISH, true),
-                readBool(KEY_NOTIFY_SECURITY, true));
+                readBool(KEY_NOTIFY_SECURITY, true),
+                readJson(KEY_TERMS_JSON, TermsPageDto.class),
+                readJson(KEY_PRIVACY_JSON, PrivacyPageDto.class),
+                readJson(KEY_CONTACT_JSON, ContactPageDto.class));
     }
 
     private String readString(String key, String fallback) {
@@ -205,5 +280,25 @@ public class SystemConfigController {
 
     private static String normalizeOrDefault(String value, String fallback) {
         return (value == null || value.isBlank()) ? fallback : value.trim();
+    }
+
+    private <T> T readJson(String key, Class<T> type) {
+        String raw = readNullableString(key);
+        if (raw == null) {
+            return null;
+        }
+        try {
+            return objectMapper.readValue(raw, type);
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private void saveJson(String key, Object value) {
+        try {
+            saveKey(key, objectMapper.writeValueAsString(value));
+        } catch (Exception ignored) {
+            // Bỏ qua nếu tuần tự hoá thất bại
+        }
     }
 }

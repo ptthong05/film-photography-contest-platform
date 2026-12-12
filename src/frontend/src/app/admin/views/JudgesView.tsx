@@ -88,7 +88,7 @@ const FILTERS: { value: JudgeFilter; label: string }[] = [
   { value: 'DISABLED', label: 'Đã vô hiệu' },
 ];
 
-const PAGE_SIZE = 7;
+const PAGE_SIZE = 15;
 const formatDate = (iso: string) => iso.split('-').reverse().join('/');
 const initials = (name: string) => name.trim().split(/\s+/).slice(-2).map((word) => word[0]).join('').toUpperCase();
 

@@ -96,7 +96,6 @@ export function ScoringView({ submissionId, onSelectSubmission, onViewDetail, on
           <span>{current.contestTitle}</span>
           <ChevronRight className="h-4 w-4" />
           <span className="font-medium text-slate-800">Bài {position + 1}/{siblings.length}</span>
-          <span className="ml-2"><StatusBadge kind="custom" label={current.roundName} tone="sky" /></span>
           {deadlineInfo.isExpired ? (
             <span className="ml-2 inline-flex items-center gap-1 rounded-md bg-rose-100 px-2.5 py-0.5 text-xs font-bold text-rose-700">
               <AlertTriangle size={13} /> Đã hết hạn chấm

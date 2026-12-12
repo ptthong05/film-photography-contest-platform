@@ -81,7 +81,10 @@ public class AssignmentService {
     }
 
     public List<AssignmentResponse> getAll() {
-        return assignmentRepository.findAll().stream().map(this::toResponse).toList();
+        return assignmentRepository.findAll().stream()
+                .sorted(Comparator.comparing(JudgeAssignment::getCreatedAt, Comparator.nullsLast(Comparator.reverseOrder())))
+                .map(this::toResponse)
+                .toList();
     }
 
     /**
@@ -101,7 +104,7 @@ public class AssignmentService {
                         .toList(),
                 submissionRepository
                         .findByContestIdAndStatus(String.valueOf(contest.getId()), SubmissionStatus.VERIFIED).stream()
-                        .sorted(Comparator.comparing(Submission::getCreatedAt))
+                        .sorted(Comparator.comparing(Submission::getCreatedAt).reversed())
                         .map(SubmissionSummaryResponse::fromEntity)
                         .toList());
     }

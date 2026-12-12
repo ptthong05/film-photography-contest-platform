@@ -6,6 +6,7 @@ import { ContestDetailModal } from '../ContestDetailModal';
 import { toContestItem, type ContestItem } from '../LiveContestsSection';
 import { contestService } from '../../../../services/contestService';
 import { Trophy, Search, Calendar, Users } from 'lucide-react';
+import { DEFAULT_PAGE_SIZE, Pagination, paginateItems } from '../../../../components/Pagination';
 
 interface ContestsPageProps {
   onGoHome: () => void;
@@ -50,6 +51,7 @@ export default function ContestsPage({
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'upcoming' | 'ended'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedContest, setSelectedContest] = useState<ContestItem | null>(null);
+  const [page, setPage] = useState(1);
 
   const filteredContests = useMemo(() => {
     return contestsList.filter((contest) => {
@@ -61,6 +63,16 @@ export default function ContestsPage({
       return matchStatus && matchSearch;
     });
   }, [statusFilter, searchQuery, contestsList]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [statusFilter, searchQuery, contestsList.length]);
+
+  const {
+    currentPage,
+    pageCount,
+    pageItems: pagedContests,
+  } = paginateItems(filteredContests, page, DEFAULT_PAGE_SIZE);
 
   const counts = {
     all: contestsList.length,
@@ -191,8 +203,9 @@ export default function ContestsPage({
             </p>
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-8">
-            {filteredContests.map((contest) => {
+          <div className="space-y-8">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-8">
+              {pagedContests.map((contest) => {
               const isActive = contest.status === 'active';
               const isUpcoming = contest.status === 'upcoming';
               return (
@@ -281,6 +294,18 @@ export default function ContestsPage({
                 </div>
               );
             })}
+            </div>
+            <Pagination
+              page={currentPage}
+              totalPages={pageCount}
+              totalItems={filteredContests.length}
+              pageSize={DEFAULT_PAGE_SIZE}
+              itemLabel="cuộc thi"
+              onChange={(nextPage) => {
+                setPage(nextPage);
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+            />
           </div>
         )}
       </main>

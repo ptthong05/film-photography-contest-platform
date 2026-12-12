@@ -23,6 +23,7 @@ import {
 import { ParticipantContestDetailPage } from './ParticipantContestDetailPage';
 import { contestService } from '../../../services/contestService';
 import type { RegistrationStatus } from '../../../services/registrationService';
+import { DEFAULT_PAGE_SIZE, Pagination, paginateItems } from '../../../components/Pagination';
 
 export type ContestItem = ParticipantContest;
 
@@ -49,6 +50,7 @@ export function ContestsTab({
   const [statusFilter, setStatusFilter] = useState<
     'Tất cả' | 'Đang diễn ra' | 'Sắp diễn ra' | 'Đã kết thúc'
   >('Tất cả');
+  const [page, setPage] = useState(1);
 
   useEffect(() => {
     let isMounted = true;
@@ -124,6 +126,16 @@ export function ContestsTab({
     !filterRegisteredOnly && statusFilter !== 'Tất cả'
       ? baseContests.filter((item) => item.status === statusFilter)
       : baseContests;
+
+  useEffect(() => {
+    setPage(1);
+  }, [statusFilter, filterRegisteredOnly, contests.length]);
+
+  const {
+    currentPage,
+    pageCount,
+    pageItems: pagedContests,
+  } = paginateItems(filteredContests, page, DEFAULT_PAGE_SIZE);
 
   // Khi bấm xem chi tiết cuộc thi: HIỂN THỊ DẠNG TRANG (PAGE) RIÊNG BIỆT, KHÔNG DÙNG MODAL GIỮA MÀN HÌNH
   if (selectedContest) {
@@ -222,8 +234,9 @@ export function ContestsTab({
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-          {filteredContests.map((contest) => {
+        <div className="space-y-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+            {pagedContests.map((contest) => {
             const isReg = registeredIds.includes(contest.id);
             const regStatus = registrationStatuses[contest.id];
             const isRejectedReg = regStatus === 'REJECTED';
@@ -382,6 +395,15 @@ export function ContestsTab({
               </div>
             );
           })}
+          </div>
+          <Pagination
+            page={currentPage}
+            totalPages={pageCount}
+            totalItems={filteredContests.length}
+            pageSize={DEFAULT_PAGE_SIZE}
+            itemLabel="cuộc thi"
+            onChange={setPage}
+          />
         </div>
       )}
     </div>

@@ -12,7 +12,7 @@ import { ContestCover } from "./ContestCover";
 import { OrganizerPageHeader } from "./OrganizerPageHeader";
 
 type ReviewStatus = "PENDING" | "APPROVED" | "REJECTED";
-const PAGE_SIZE = 10;
+const PAGE_SIZE = 15;
 
 /**
  * Trạng thái duyệt lấy thẳng từ backend (đã map ở submissionService):

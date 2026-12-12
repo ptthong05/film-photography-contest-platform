@@ -1,18 +1,20 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import type { Portal } from '../../../../types/portal';
 import { Navbar } from '../Navbar';
 import { Footer } from '../Footer';
+import {
+  DEFAULT_CONTACT_PAGE_CONFIG,
+  useSystemConfig,
+} from '../../../../services/systemConfigService';
 import {
   Mail,
   Phone,
   MapPin,
   Clock,
   Send,
-  MessageSquare,
   HelpCircle,
   ChevronRight,
   CheckCircle2,
-  Sparkles,
   Building2,
   Headphones,
   AlertCircle,
@@ -25,50 +27,55 @@ interface ContactPageProps {
   onOpenAuth: (mode: 'LOGIN' | 'REGISTER') => void;
 }
 
-// Cấu trúc nội dung có thể kết nối CMS Admin
-export const CONTACT_PAGE_CONTENT = {
-  title: 'Liên hệ & Trung tâm Hỗ trợ',
-  subtitle:
-    'Đội ngũ FilmContest luôn sẵn sàng lắng nghe, giải đáp thắc mắc về thể lệ cuộc thi, hỗ trợ kỹ thuật nộp bài và kết nối hợp tác tài trợ.',
-  contactChannels: [
-    {
-      icon: Phone,
-      title: 'Hotline Hỗ trợ thí sinh',
-      value: '1900 6868 - (028) 3822 9999',
-      subtext: 'Hoạt động 8:30 - 18:00 (Thứ 2 đến Thứ 7)',
-      actionText: 'Gọi ngay',
-      actionHref: 'tel:19006868',
-    },
-    {
-      icon: Mail,
-      title: 'Email Hỗ trợ kỹ thuật',
-      value: 'support@filmcontest.vn',
-      subtext: 'Phản hồi trong vòng 2 - 4 giờ làm việc',
-      actionText: 'Gửi email',
-      actionHref: 'mailto:support@filmcontest.vn',
-    },
-    {
-      icon: Building2,
-      title: 'Hợp tác & Tài trợ',
-      value: 'partner@filmcontest.vn',
-      subtext: 'Dành cho các thương hiệu film, lab tráng và bảo trợ truyền thông',
-      actionText: 'Gửi đề xuất',
-      actionHref: 'mailto:partner@filmcontest.vn',
-    },
-    {
-      icon: MapPin,
-      title: 'Văn phòng chính',
-      value: 'Tầng 6, Creative Arts Tower, 128 Nguyễn Đình Chiểu, Q.3, TP.HCM',
-      subtext: 'Chi nhánh Hà Nội: 45 Tràng Tiền, Q. Hoàn Kiếm, Hà Nội',
-      actionText: 'Xem bản đồ',
-      actionHref: '#map',
-    },
-  ],
-  workingHours: 'Thứ 2 - Thứ 7: 08:30 - 18:00 (Nghỉ Chủ nhật & Ngày lễ)',
-};
+export const CONTACT_PAGE_CONTENT = DEFAULT_CONTACT_PAGE_CONFIG;
 
 export function ContactPage({ onGoHome, onSelectPortal, onOpenAuth }: ContactPageProps) {
-  const content = CONTACT_PAGE_CONTENT;
+  const systemConfig = useSystemConfig();
+  const pageConfig = systemConfig.contactPage;
+
+  const content = useMemo(() => {
+    const cleanPhone = pageConfig.hotlineValue.split(/[-–/]/)[0]?.replace(/[^0-9+]/g, '') || '19006868';
+    return {
+      title: pageConfig.title,
+      subtitle: pageConfig.subtitle,
+      workingHours: pageConfig.workingHours,
+      hotlineNotice: pageConfig.hotlineNotice,
+      contactChannels: [
+        {
+          icon: Phone,
+          title: pageConfig.hotlineTitle,
+          value: pageConfig.hotlineValue,
+          subtext: pageConfig.hotlineSubtext,
+          actionText: 'Gọi ngay',
+          actionHref: `tel:${cleanPhone}`,
+        },
+        {
+          icon: Mail,
+          title: pageConfig.supportTitle,
+          value: pageConfig.supportEmail,
+          subtext: pageConfig.supportSubtext,
+          actionText: 'Gửi email',
+          actionHref: `mailto:${pageConfig.supportEmail}`,
+        },
+        {
+          icon: Building2,
+          title: pageConfig.partnerTitle,
+          value: pageConfig.partnerEmail,
+          subtext: pageConfig.partnerSubtext,
+          actionText: 'Gửi đề xuất',
+          actionHref: `mailto:${pageConfig.partnerEmail}`,
+        },
+        {
+          icon: MapPin,
+          title: pageConfig.officeTitle,
+          value: pageConfig.officeAddress,
+          subtext: pageConfig.officeSubtext,
+          actionText: 'Xem bản đồ',
+          actionHref: '#map',
+        },
+      ],
+    };
+  }, [pageConfig]);
 
   const [formData, setFormData] = useState({
     fullName: '',
@@ -209,7 +216,7 @@ export function ContactPage({ onGoHome, onSelectPortal, onOpenAuth }: ContactPag
                   </div>
                   <h3 className="text-lg font-bold">Gửi yêu cầu thành công!</h3>
                   <p className="text-xs sm:text-sm text-emerald-800 max-w-md mx-auto">
-                    Cảm ơn bạn đã liên hệ với FilmContest. Chúng tôi đã nhận được thông tin và sẽ phản hồi qua email <span className="font-semibold">{formData.email}</span> trong thời gian sớm nhất.
+                    Cảm ơn bạn đã liên hệ với {systemConfig.platformName}. Chúng tôi đã nhận được thông tin và sẽ phản hồi qua email <span className="font-semibold">{formData.email}</span> trong thời gian sớm nhất.
                   </p>
                 </div>
               ) : (
@@ -358,7 +365,7 @@ export function ContactPage({ onGoHome, onSelectPortal, onOpenAuth }: ContactPag
                   {content.workingHours}
                 </p>
                 <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-amber-900 text-xs leading-relaxed">
-                  <span className="font-bold">Lưu ý:</span> Trong các ngày cuối cùng nhận bài của cuộc thi, đường dây hotline sẽ mở hỗ trợ thêm tới 21:00 để hỗ trợ thí sinh tải bài dự thi.
+                  <span className="font-bold">Lưu ý:</span> {content.hotlineNotice}
                 </div>
               </div>
             </div>

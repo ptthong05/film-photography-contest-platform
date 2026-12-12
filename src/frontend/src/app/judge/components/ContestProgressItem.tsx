@@ -21,7 +21,6 @@ export function ContestProgressItem({ contest, onOpenContest }: ContestProgressI
         </p>
         <div className="mt-2 flex flex-wrap gap-1.5">
           <StatusBadge kind="contest" status={contest.status} />
-          <StatusBadge kind="custom" label={contest.currentRound.name} tone="sky" />
         </div>
       </div>
       <div className="flex items-center gap-4">

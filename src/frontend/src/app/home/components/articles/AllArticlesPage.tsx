@@ -5,6 +5,7 @@ import { Footer } from '../Footer';
 import type { ArticleItem } from './data';
 import { getAllUnifiedArticles } from './data';
 import { articleService, mapApiArticleToUi } from '../../../../services/articleService';
+import { DEFAULT_PAGE_SIZE, Pagination, paginateItems } from '../../../../components/Pagination';
 import {
   Search,
   Calendar,
@@ -36,6 +37,7 @@ export function AllArticlesPage({
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [allArticles, setAllArticles] = useState<ArticleItem[]>(getAllUnifiedArticles);
+  const [page, setPage] = useState(1);
 
   useEffect(() => {
     let mounted = true;
@@ -59,12 +61,19 @@ export function AllArticlesPage({
     const handleSync = () => {
       void load();
     };
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') void load();
+    };
     window.addEventListener('filmcontest:articles-updated', handleSync);
     window.addEventListener('storage', handleSync);
+    window.addEventListener('focus', handleSync);
+    document.addEventListener('visibilitychange', handleVisibility);
     return () => {
       mounted = false;
       window.removeEventListener('filmcontest:articles-updated', handleSync);
       window.removeEventListener('storage', handleSync);
+      window.removeEventListener('focus', handleSync);
+      document.removeEventListener('visibilitychange', handleVisibility);
     };
   }, []);
 
@@ -97,7 +106,22 @@ export function AllArticlesPage({
     });
   }, [allArticles, selectedCategory, searchQuery]);
 
-  const featuredArticle = allArticles[0] || filteredArticles[0]; // Hero article
+  const isSpotlightView = selectedCategory === 'all' && searchQuery.trim() === '';
+  const featuredArticle = isSpotlightView ? allArticles[0] : undefined; // Bài mới nhất luôn làm tâm điểm
+  const listArticles = useMemo(() => {
+    if (!featuredArticle) return filteredArticles;
+    return filteredArticles.filter((article) => article.id !== featuredArticle.id);
+  }, [filteredArticles, featuredArticle]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [selectedCategory, searchQuery, allArticles.length]);
+
+  const {
+    currentPage,
+    pageCount,
+    pageItems: pagedArticles,
+  } = paginateItems(listArticles, page, DEFAULT_PAGE_SIZE);
 
   return (
     <div className="min-h-screen bg-[#F8FAFC] text-slate-800 flex flex-col font-sans">
@@ -276,9 +300,10 @@ export function AllArticlesPage({
           </div>
 
           {/* Articles Grid */}
-          {filteredArticles.length > 0 ? (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-              {filteredArticles.map((article) => (
+          {listArticles.length > 0 ? (
+            <div className="space-y-8">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+                {pagedArticles.map((article) => (
                 <article
                   key={article.id}
                   onClick={() => onSelectArticle(article.id)}
@@ -333,6 +358,18 @@ export function AllArticlesPage({
                   </div>
                 </article>
               ))}
+              </div>
+              <Pagination
+                page={currentPage}
+                totalPages={pageCount}
+                totalItems={listArticles.length}
+                pageSize={DEFAULT_PAGE_SIZE}
+                itemLabel="bài viết"
+                onChange={(nextPage) => {
+                  setPage(nextPage);
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+              />
             </div>
           ) : (
             <div className="py-16 text-center bg-white rounded-2xl border border-slate-200">

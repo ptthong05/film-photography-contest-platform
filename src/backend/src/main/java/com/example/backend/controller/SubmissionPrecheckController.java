@@ -223,8 +223,8 @@ public class SubmissionPrecheckController {
         boolean passed = checks.stream().noneMatch(item -> "FAIL".equals(item.status()));
         return new PrecheckResponse(
                 passed,
-                false,
-                true,
+                outcome.flagged(),
+                outcome.autoApproveWhenClean(),
                 outcome.duplicateDetected(),
                 outcome.similarityScore(),
                 outcome.matchedSubmissionId(),

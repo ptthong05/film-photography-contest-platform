@@ -5,6 +5,7 @@ import { DashboardView } from './views/DashboardView';
 import { UsersView } from './views/UsersView';
 import { ContestsView } from './views/ContestsView';
 import { SubmissionsView } from './views/SubmissionsView';
+import { EventsView } from './views/EventsView';
 import { ArchiveView } from './views/ArchiveView';
 import { AiSettingsView } from './views/AiSettingsView';
 import { SettingsView } from './views/SettingsView';
@@ -15,7 +16,7 @@ import type { Contest } from '../../types/contest';
 
 const ADMIN_VIEW_KEY = 'admin_active_view';
 const ADMIN_CONTEST_ID_KEY = 'admin_selected_contest_id';
-const VALID_ADMIN_VIEWS: AdminView[] = ['dashboard', 'users', 'contests', 'submissions', 'archive', 'ai-settings', 'settings', 'logs', 'profile'];
+const VALID_ADMIN_VIEWS: AdminView[] = ['dashboard', 'users', 'contests', 'submissions', 'events', 'archive', 'ai-settings', 'settings', 'logs', 'profile'];
 
 function buildAdminHash(view: AdminView, contestId: string | null): string {
   if (view === 'dashboard' && !contestId) return '#/admin';
@@ -170,12 +171,14 @@ export default function AdminPage() {
         />
       ) : activeView === 'submissions' ? (
         <SubmissionsView />
+      ) : activeView === 'events' ? (
+        <EventsView />
       ) : activeView === 'archive' ? (
         <ArchiveView />
       ) : activeView === 'ai-settings' ? (
         <AiSettingsView />
       ) : activeView === 'settings' ? (
-        <SettingsView onNavigate={handleNavigate} />
+        <SettingsView />
       ) : activeView === 'logs' ? (
         <LogsView />
       ) : (

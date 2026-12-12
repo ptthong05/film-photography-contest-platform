@@ -38,7 +38,8 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/api/auth/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/portfolios/public/**").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/api/contests/**", "/api/articles/**", "/api/categories/**", "/api/archives/**", "/api/film-rolls/**", "/api/frames/**", "/api/submissions/**", "/api/system-config", "/api/ai-config").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/contests/**", "/api/results/awards", "/api/events/**", "/api/articles/**", "/api/categories/**", "/api/archives/**", "/api/film-rolls/**", "/api/frames/**", "/api/submissions/**", "/api/system-config", "/api/ai-config").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/events/*/register").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/users/**").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/users/**").permitAll()
                         .requestMatchers(HttpMethod.PUT, "/api/users/**").permitAll()

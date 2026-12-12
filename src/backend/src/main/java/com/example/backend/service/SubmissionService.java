@@ -206,6 +206,7 @@ public class SubmissionService {
 
     public List<SubmissionResponse> mine() {
         return submissions.findByParticipantId(actors.require(Role.PARTICIPANT).id()).stream()
+                .sorted(java.util.Comparator.comparing(Submission::getCreatedAt).reversed())
                 .map(SubmissionResponse::from)
                 .map(this::enrich)
                 .toList();
@@ -222,6 +223,7 @@ public class SubmissionService {
             return List.of();
         }
         return submissions.findByContestIdIn(ids).stream()
+                .sorted(java.util.Comparator.comparing(Submission::getCreatedAt).reversed())
                 .map(SubmissionResponse::from)
                 .map(this::enrich)
                 .toList();
@@ -288,6 +290,30 @@ public class SubmissionService {
         metadataValidation.validate(q);
         byte[] main = file == null ? null : validator.validate(file);
         byte[] neg = negative == null ? null : validator.validate(negative);
+        SubmissionAiVerificationService.VerificationOutcome updateOutcome = null;
+        if (aiVerificationService != null && main != null) {
+            var meta = q.metadata();
+            updateOutcome = aiVerificationService.evaluate(
+                    s.getId(),
+                    a.id(),
+                    q.frameId(),
+                    meta != null ? meta.getFilmBrand() : null,
+                    meta != null ? meta.getFilmStock() : null,
+                    meta != null ? meta.getIso() : null,
+                    meta != null ? meta.getCamera() : null,
+                    meta != null ? meta.getFilmFormat() : null,
+                    meta != null ? meta.getFrameNumber() : null,
+                    main,
+                    file != null ? file.getOriginalFilename() : null);
+            if (updateOutcome.flagged()) {
+                throw new Tv3Exception(
+                        422,
+                        "Tác phẩm chưa đạt kiểm tra quy tắc AI: " + String.join("; ", updateOutcome.flagReasons()));
+            }
+            s.setStatus(SubmissionStatus.VERIFIED);
+            s.setReviewedBy("AI_AUTO");
+            s.setReviewedAt(Instant.now());
+        }
         apply(s, q, frame);
         if (main != null) {
             deleteMainAfterCommit(s);
@@ -308,7 +334,11 @@ public class SubmissionService {
         if (main != null) {
             AiAnalysisResult analysis = perceptualDuplicateService.analyze(
                     saved.getId(), saved.getContestId(), main);
-            aiModuleAnalysisService.enqueue(analysis, saved);
+            if (updateOutcome != null && aiAnalysisResultRepository != null) {
+                persistAiVerificationOutcome(analysis, updateOutcome);
+            } else {
+                aiModuleAnalysisService.enqueue(analysis, saved);
+            }
         }
         return SubmissionResponse.from(saved);
     }

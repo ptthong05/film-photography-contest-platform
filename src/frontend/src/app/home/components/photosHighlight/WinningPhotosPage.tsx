@@ -1,10 +1,9 @@
-import React, { useState, useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import type { Portal } from '../../../../types/portal';
 import { Navbar } from '../Navbar';
 import { Footer } from '../Footer';
-import type { PhotoDetailItem } from './data';
-import { ALL_PHOTOS_DATA } from './data';
-import { getPublishedWinningPhotos } from '../../../../services/publishedAwardService';
+import { fetchHomeAwardArchive, type HomeAwardPhoto } from '../../../../services/awardArchiveClient';
+import { DEFAULT_PAGE_SIZE, Pagination, paginateItems } from '../../../../components/Pagination';
 import {
   Trophy,
   Award,
@@ -39,7 +38,7 @@ export function WinningPhotosPage({
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedRank, setSelectedRank] = useState<string>('all');
   const [selectedYear, setSelectedYear] = useState<string>('all');
-  const [selectedCategory, setSelectedCategory] = useState<string>('all');
+  const [page, setPage] = useState(1);
   const [likedPhotos, setLikedPhotos] = useState<Record<string, boolean>>(() => {
     try {
       const saved = localStorage.getItem('film_contest_liked_photos');
@@ -65,61 +64,53 @@ export function WinningPhotosPage({
     });
   };
 
-  const allPhotos = useMemo(() => {
-    const published = getPublishedWinningPhotos();
-    const mappedPublished: PhotoDetailItem[] = published.map((p) => ({
-      id: p.id,
-      title: p.title,
-      author: p.author,
-      image: p.image,
-      award: p.award,
-      contestName: p.contestTitle,
-      category: 'Đời thường',
-      filmStock: p.filmStock || 'Kodak Portra 400',
-      camera: p.camera || 'Nikon FM2',
-      lens: p.lens || '50mm f/1.8',
-      shutterSpeed: '1/250s',
-      aperture: 'f/2.8',
-      iso: '400',
-      lab: 'Lab Sài Gòn Analog',
-      location: 'Việt Nam',
-      dateTaken: p.publishedAt,
-      story: `Tác phẩm xuất sắc đoạt ${p.award} với kỹ thuật chụp phim điêu luyện, cảm xúc thăng hoa.`,
-      views: p.views,
-      likes: p.likes,
-      year: p.publishedAt ? p.publishedAt.slice(0, 4) : '2025',
-    }));
+  const [allPhotos, setAllPhotos] = useState<HomeAwardPhoto[]>([]);
 
-    const basePhotos = Object.values(ALL_PHOTOS_DATA);
-    return [
-      ...mappedPublished,
-      ...basePhotos.filter((b) => !mappedPublished.some((m) => m.title === b.title || m.id === b.id)),
-    ];
+  useEffect(() => {
+    let active = true;
+    const loadAwards = async () => {
+      try {
+        const list = await fetchHomeAwardArchive();
+        if (active) setAllPhotos(list);
+      } catch {
+        if (active) setAllPhotos([]);
+      }
+    };
+    void loadAwards();
+    const onRefresh = () => {
+      void loadAwards();
+    };
+    window.addEventListener('filmcontest:published-results-updated', onRefresh);
+    window.addEventListener('filmcontest:submissions-updated', onRefresh);
+    window.addEventListener('storage', onRefresh);
+    window.addEventListener('focus', onRefresh);
+    return () => {
+      active = false;
+      window.removeEventListener('filmcontest:published-results-updated', onRefresh);
+      window.removeEventListener('filmcontest:submissions-updated', onRefresh);
+      window.removeEventListener('storage', onRefresh);
+      window.removeEventListener('focus', onRefresh);
+    };
   }, []);
+
+  const contestCount = useMemo(
+    () => new Set(allPhotos.map((p) => p.contestName).filter(Boolean)).size,
+    [allPhotos],
+  );
 
   const ranks = [
     { id: 'all', label: 'Tất cả giải thưởng' },
-    { id: 'first', label: '🥇 Giải Nhất' },
-    { id: 'second', label: '🥈 Giải Nhì' },
-    { id: 'third', label: '🥉 Giải Ba' },
-    { id: 'other', label: '🎖️ Khuyến khích / Bình chọn' },
+    { id: 'first', label: '🥇 Giải Nhất (Top 1)' },
+    { id: 'second', label: '🥈 Giải Nhì (Top 2)' },
+    { id: 'third', label: '🥉 Giải Ba (Top 3)' },
+    { id: 'other', label: '🎖️ Khuyến khích (Top 4)' },
   ];
 
-  const years = [
-    { id: 'all', label: 'Tất cả các mùa' },
-    { id: '2025', label: 'Mùa 2025' },
-    { id: '2024', label: 'Mùa 2024' },
-    { id: '2023', label: 'Mùa 2023' },
-  ];
-
-  const categories = [
-    { id: 'all', label: 'Tất cả thể loại' },
-    { id: 'Đường phố', label: 'Đường phố & Đô thị' },
-    { id: 'Phong cảnh', label: 'Phong cảnh' },
-    { id: 'Chân dung', label: 'Chân dung' },
-    { id: 'Đời thường', label: 'Đời thường' },
-    { id: 'Kiến trúc', label: 'Kiến trúc' },
-  ];
+  const years = useMemo(() => {
+    const distinct = Array.from(new Set(allPhotos.map((p) => p.year).filter(Boolean) as string[]))
+      .sort((a, b) => Number(b) - Number(a));
+    return [{ id: 'all', label: 'Tất cả các mùa' }, ...distinct.map((y) => ({ id: y, label: `Mùa ${y}` }))];
+  }, [allPhotos]);
 
   const filteredPhotos = useMemo(() => {
     return allPhotos.filter((p) => {
@@ -133,12 +124,11 @@ export function WinningPhotosPage({
 
       // Rank
       let matchesRank = true;
-      if (selectedRank === 'first') matchesRank = p.award?.includes('Giải Nhất') ?? false;
-      else if (selectedRank === 'second') matchesRank = p.award?.includes('Giải Nhì') ?? false;
-      else if (selectedRank === 'third') matchesRank = p.award?.includes('Giải Ba') ?? false;
+      if (selectedRank === 'first') matchesRank = p.prizeRank === 'FIRST' || (p.award?.includes('Giải Nhất') ?? false);
+      else if (selectedRank === 'second') matchesRank = p.prizeRank === 'SECOND' || (p.award?.includes('Giải Nhì') ?? false);
+      else if (selectedRank === 'third') matchesRank = p.prizeRank === 'THIRD' || (p.award?.includes('Giải Ba') ?? false);
       else if (selectedRank === 'other') {
-        matchesRank =
-          (p.award?.includes('Khuyến khích') || p.award?.includes('Bình chọn')) ?? false;
+        matchesRank = p.prizeRank === 'HONORABLE' || ((p.award?.includes('Khuyến khích') || p.award?.includes('Bình chọn')) ?? false);
       }
 
       // Year
@@ -148,14 +138,19 @@ export function WinningPhotosPage({
       }
 
       // Category
-      let matchesCat = true;
-      if (selectedCategory !== 'all') {
-        matchesCat = p.category?.toLowerCase().includes(selectedCategory.toLowerCase()) ?? false;
-      }
-
-      return matchesSearch && matchesRank && matchesYear && matchesCat;
+      return matchesSearch && matchesRank && matchesYear;
     });
-  }, [allPhotos, searchQuery, selectedRank, selectedYear, selectedCategory]);
+  }, [allPhotos, searchQuery, selectedRank, selectedYear]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [searchQuery, selectedRank, selectedYear, allPhotos.length]);
+
+  const {
+    currentPage,
+    pageCount,
+    pageItems: pagedPhotos,
+  } = paginateItems(filteredPhotos, page, DEFAULT_PAGE_SIZE);
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-800 flex flex-col font-sans">
@@ -229,7 +224,7 @@ export function WinningPhotosPage({
               </span>
               <span className="flex items-center gap-2">
                 <span className="w-2 h-2 rounded-full bg-blue-400" />
-                3 Mùa giải tổ chức thành công
+                {contestCount} Cuộc thi đã công bố giải thưởng
               </span>
               <span className="flex items-center gap-2">
                 <span className="w-2 h-2 rounded-full bg-emerald-400" />
@@ -309,8 +304,9 @@ export function WinningPhotosPage({
 
         {/* Photos Grid */}
         {filteredPhotos.length > 0 ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-            {filteredPhotos.map((photo) => (
+          <div className="space-y-8">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+              {pagedPhotos.map((photo) => (
               <div
                 key={photo.id}
                 onClick={() => onSelectPhoto(photo.id)}
@@ -424,6 +420,18 @@ export function WinningPhotosPage({
                 </div>
               </div>
             ))}
+            </div>
+            <Pagination
+              page={currentPage}
+              totalPages={pageCount}
+              totalItems={filteredPhotos.length}
+              pageSize={DEFAULT_PAGE_SIZE}
+              itemLabel="tác phẩm"
+              onChange={(nextPage) => {
+                setPage(nextPage);
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+            />
           </div>
         ) : (
           <div className="bg-white rounded-3xl border border-slate-200 p-12 text-center space-y-3">
@@ -437,7 +445,6 @@ export function WinningPhotosPage({
                 setSearchQuery('');
                 setSelectedRank('all');
                 setSelectedYear('all');
-                setSelectedCategory('all');
               }}
               className="mt-2 px-4 py-2 bg-blue-600 text-white rounded-xl text-xs font-bold cursor-pointer"
             >

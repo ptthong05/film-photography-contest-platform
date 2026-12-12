@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { X } from "lucide-react";
 
 interface ModalProps {
@@ -9,6 +9,8 @@ interface ModalProps {
 }
 
 export function Modal({ title, onClose, children, isWide = false }: ModalProps) {
+  const mouseDownOnBackdropRef = useRef(false);
+
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") onClose();
@@ -20,12 +22,23 @@ export function Modal({ title, onClose, children, isWide = false }: ModalProps) 
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-navy-950/60 p-4 backdrop-blur-sm"
-      onClick={onClose}
+      onMouseDown={(event) => {
+        mouseDownOnBackdropRef.current = event.target === event.currentTarget;
+      }}
+      onClick={(event) => {
+        const shouldClose = mouseDownOnBackdropRef.current && event.target === event.currentTarget;
+        mouseDownOnBackdropRef.current = false;
+        if (shouldClose) onClose();
+      }}
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-label={title}
+        onMouseDown={(event) => {
+          mouseDownOnBackdropRef.current = false;
+          event.stopPropagation();
+        }}
         onClick={(event) => event.stopPropagation()}
         className={`card max-h-[90vh] w-full overflow-y-auto p-6 ${isWide ? "max-w-2xl" : "max-w-md"}`}
       >

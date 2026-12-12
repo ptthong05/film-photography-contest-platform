@@ -80,7 +80,7 @@ const DEMO_ARCHIVE: ArchiveItem[] = DEMO_ROWS.map((row, index) => ({
   judgeComment: 'Nhận xét minh họa. Tác phẩm thể hiện xuất sắc ngôn ngữ ảnh phim, bố cục chặt chẽ và tương phản ánh sáng đặc sắc.',
 }));
 
-const PAGE_SIZE = 10;
+const PAGE_SIZE = 15;
 type PrizeFilter = 'ALL' | ArchivePrize;
 const PRIZE_TABS: { value: PrizeFilter; label: string }[] = [
   { value: 'ALL', label: 'Tất cả' },
@@ -141,11 +141,9 @@ export function ArchiveView() {
             judgeComment: `Điểm trung bình ${Number(record.averageScore ?? 0).toFixed(1)}/10 · Hạng #${record.ranking}.`,
           };
         });
-        const seenTitles = new Set(mapped.map((m) => `${m.contest}::${m.title}`));
-        const extras = localItems.filter((it) => !seenTitles.has(`${it.contest}::${it.title}`));
-        if (active) setPublishedArchives([...mapped, ...extras]);
+        if (active) setPublishedArchives(mapped);
       } catch {
-        if (active) setPublishedArchives(localItems);
+        if (active) setPublishedArchives([]);
       }
     };
     void loadArchives();
@@ -155,15 +153,20 @@ export function ArchiveView() {
     window.addEventListener('storage', handleRefresh);
     window.addEventListener('filmcontest:published-results-updated', handleRefresh);
     window.addEventListener('filmcontest:submissions-updated', handleRefresh);
+    window.addEventListener('focus', handleRefresh);
     return () => {
       active = false;
       window.removeEventListener('storage', handleRefresh);
       window.removeEventListener('filmcontest:published-results-updated', handleRefresh);
       window.removeEventListener('filmcontest:submissions-updated', handleRefresh);
+      window.removeEventListener('focus', handleRefresh);
     };
   }, []);
 
   const combinedArchive = useMemo(() => {
+    if (authService.getToken()) {
+      return publishedArchives;
+    }
     return [
       ...publishedArchives,
       ...DEMO_ARCHIVE.filter(demo => !publishedArchives.some(pub => pub.title === demo.title || pub.id === demo.id))

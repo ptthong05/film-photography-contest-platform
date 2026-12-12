@@ -33,7 +33,6 @@ function toScoreMap(criteria: JudgingCriterion[], evaluation: Evaluation | null)
 export function ScoringPanel({ criteria, evaluation, onSave, roundEndDate, contestId }: ScoringPanelProps) {
   const [scores, setScores] = useState<ScoreMap>(() => toScoreMap(criteria, evaluation));
   const [comment, setComment] = useState(evaluation?.comment ?? '');
-  const [recommendNextRound, setRecommendNextRound] = useState(evaluation?.recommendNextRound ?? false);
   const [isSaving, setIsSaving] = useState(false);
   const [toast, setToast] = useState<ToastNotice | null>(null);
 
@@ -56,7 +55,7 @@ export function ScoringPanel({ criteria, evaluation, onSave, roundEndDate, conte
   const handleSave = async (isFinal: boolean) => {
     setIsSaving(true);
     try {
-      await onSave({ scores: scoreList, comment: comment.trim(), recommendNextRound, isFinal });
+      await onSave({ scores: scoreList, comment: comment.trim(), recommendNextRound: false, isFinal });
       setToast({ id: Date.now(), type: 'success', message: isFinal ? 'Chấm thành công' : 'Đã lưu nháp đánh giá.' });
     } catch (err) {
       setToast({ id: Date.now(), type: 'error', message: err instanceof Error ? err.message : 'Không thể lưu phiếu chấm' });
@@ -131,17 +130,6 @@ export function ScoringPanel({ criteria, evaluation, onSave, roundEndDate, conte
         />
         <p className="text-right text-xs text-slate-400">{comment.length}/{MAX_COMMENT_LENGTH}</p>
       </div>
-
-      <label className="mt-2 flex cursor-pointer items-center gap-2 text-sm text-slate-700">
-        <input
-          type="checkbox"
-          checked={recommendNextRound}
-          disabled={isLocked}
-          onChange={(event) => setRecommendNextRound(event.target.checked)}
-          className="h-4 w-4 accent-blue-600"
-        />
-        Đánh dấu vào vòng tiếp theo
-      </label>
 
       {isExpired ? (
         <div className="mt-auto space-y-2 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">

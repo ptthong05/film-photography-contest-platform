@@ -3,6 +3,7 @@ import { Plus, Disc, Camera, Sparkles, Edit3, Trash2, ArrowLeft, CheckCircle2, C
 import { filmRollService, type ApiFilmRoll, type ApiFrame } from '../../../services/filmRollService';
 import { authService } from '../../../services/authService';
 import { participantStorageKey } from '../../../utils/participantStorage';
+import { DEFAULT_PAGE_SIZE, Pagination, paginateItems } from '../../../components/Pagination';
 
 export interface FilmRollItem {
   id: string;
@@ -138,6 +139,7 @@ export function FilmRollTab() {
   const [editingRoll, setEditingRoll] = useState<FilmRollItem | null>(null);
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [page, setPage] = useState(1);
 
   // Form State cho Thêm / Sửa
   const [formName, setFormName] = useState('Kodak Gold 200');
@@ -758,7 +760,15 @@ export function FilmRollTab() {
           </div>
 
           <div className="space-y-3">
-            {rolls.map((roll) => {
+            {(() => {
+              const {
+                currentPage,
+                pageCount,
+                pageItems: pagedRolls,
+              } = paginateItems(rolls, page, DEFAULT_PAGE_SIZE);
+              return (
+                <>
+                  {pagedRolls.map((roll) => {
               const countUsed = Array.isArray(roll.usedFrameNumbers) ? roll.usedFrameNumbers.length : (roll.usedFrames || 0);
               const percentage = roll.totalFrames > 0 ? Math.round((countUsed / roll.totalFrames) * 100) : 0;
               const isSelected = selectedRoll ? roll.id === selectedRoll.id : false;
@@ -844,6 +854,17 @@ export function FilmRollTab() {
                 </div>
               );
             })}
+                  <Pagination
+                    page={currentPage}
+                    totalPages={pageCount}
+                    totalItems={rolls.length}
+                    pageSize={DEFAULT_PAGE_SIZE}
+                    itemLabel="cuộn phim"
+                    onChange={setPage}
+                  />
+                </>
+              );
+            })()}
           </div>
         </div>
 

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, ClipboardCheck, Eye, Filter, Images, LockKeyhole, RefreshCw, Search, Trophy, Unlock, Users, XCircle } from "lucide-react";
 import { StateMessage } from "../../../components/StateMessage";
 import { Toast, type ToastNotice } from "../../../components/Toast";
+import { DEFAULT_PAGE_SIZE, Pagination, paginateItems } from "../../../components/Pagination";
 import { useFetch } from "../../../hooks/useFetch";
 import { adminOperationsService, type AdminManagedUser } from "../../../services/adminOperationsService";
 import { contestService } from "../../../services/contestService";
@@ -97,6 +98,7 @@ export function ParticipantsView({ onNavigate }: OrganizerViewProps) {
   const [regKeyword, setRegKeyword] = useState("");
   const [regStatusFilter, setRegStatusFilter] = useState<RegStatusFilter>("ALL");
   const [regContestFilter, setRegContestFilter] = useState<string>("ALL");
+  const [regPage, setRegPage] = useState(1);
   const [reviewingId, setReviewingId] = useState<number | null>(null);
   const [approvingAll, setApprovingAll] = useState(false);
   const [rejectTarget, setRejectTarget] = useState<RegistrationItem | null>(null);
@@ -109,7 +111,7 @@ export function ParticipantsView({ onNavigate }: OrganizerViewProps) {
   const [registeredTo, setRegisteredTo] = useState("");
   const [submissionFilter, setSubmissionFilter] = useState("ALL");
   const [sortBy, setSortBy] = useState("NEWEST");
-  const [pageSize, setPageSize] = useState(10);
+  const [pageSize, setPageSize] = useState(15);
   const [page, setPage] = useState(1);
   const [selectedParticipant, setSelectedParticipant] = useState<Participant | null>(null);
   const [fallbackSubmission, setFallbackSubmission] = useState<{ entry: ParticipantEntry; participant: Participant } | null>(null);
@@ -307,6 +309,16 @@ export function ParticipantsView({ onNavigate }: OrganizerViewProps) {
         return (b.registeredAt ?? "").localeCompare(a.registeredAt ?? "");
       });
   }, [registrations, regStatusFilter, regContestFilter, regKeyword, userById, contestTitleById]);
+
+  useEffect(() => {
+    setRegPage(1);
+  }, [regStatusFilter, regContestFilter, regKeyword, registrations.length]);
+
+  const {
+    currentPage: regCurrentPage,
+    pageCount: regPageCount,
+    pageItems: pagedRegistrations,
+  } = paginateItems(filteredRegistrations, regPage, DEFAULT_PAGE_SIZE);
 
   const handleReviewRegistration = async (reg: RegistrationItem, decision: RegistrationStatus, note?: string) => {
     setReviewingId(reg.id);
@@ -575,7 +587,7 @@ export function ParticipantsView({ onNavigate }: OrganizerViewProps) {
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredRegistrations.map((reg) => {
+                  {pagedRegistrations.map((reg) => {
                     const applicant = userById.get(String(reg.userId));
                     const contestTitle = reg.contestTitle || contestTitleById.get(reg.contestId) || `Cuộc thi #${reg.contestId}`;
                     const badge = REG_STATUS_BADGE[reg.status] ?? REG_STATUS_BADGE.PENDING;
@@ -640,6 +652,16 @@ export function ParticipantsView({ onNavigate }: OrganizerViewProps) {
                   )}
                 </tbody>
               </table>
+              <div className="border-t border-slate-100 px-4 py-3">
+                <Pagination
+                  page={regCurrentPage}
+                  totalPages={regPageCount}
+                  totalItems={filteredRegistrations.length}
+                  pageSize={DEFAULT_PAGE_SIZE}
+                  itemLabel="đơn đăng ký"
+                  onChange={setRegPage}
+                />
+              </div>
             </div>
           )}
         </div>
@@ -683,7 +705,7 @@ export function ParticipantsView({ onNavigate }: OrganizerViewProps) {
           </div>
           <footer className="flex flex-col gap-3 border-t border-slate-100 px-4 py-3 text-xs text-slate-500 sm:flex-row sm:items-center sm:justify-between">
             <span>Hiển thị {filteredParticipants.length ? (currentPage - 1) * pageSize + 1 : 0}–{Math.min(currentPage * pageSize, filteredParticipants.length)} / {filteredParticipants.length} thí sinh</span>
-            <div className="flex items-center gap-2 self-end sm:self-auto"><label htmlFor="participant-page-size">Số dòng</label><select id="participant-page-size" value={pageSize} onChange={(event) => { setPageSize(Number(event.target.value)); setPage(1); }} className="rounded-lg border border-slate-200 bg-white px-2 py-1.5"><option value={10}>10</option><option value={20}>20</option><option value={50}>50</option></select><button type="button" disabled={currentPage <= 1} onClick={() => setPage((value) => Math.max(1, value - 1))} aria-label="Trang trước" className="rounded-lg border border-slate-200 p-1.5 disabled:opacity-40"><ChevronLeft size={16} /></button><span>{currentPage} / {pageCount}</span><button type="button" disabled={currentPage >= pageCount} onClick={() => setPage((value) => Math.min(pageCount, value + 1))} aria-label="Trang sau" className="rounded-lg border border-slate-200 p-1.5 disabled:opacity-40"><ChevronRight size={16} /></button></div>
+            <div className="flex items-center gap-2 self-end sm:self-auto"><label htmlFor="participant-page-size">Số dòng</label><select id="participant-page-size" value={pageSize} onChange={(event) => { setPageSize(Number(event.target.value)); setPage(1); }} className="rounded-lg border border-slate-200 bg-white px-2 py-1.5"><option value={15}>15</option><option value={30}>30</option><option value={50}>50</option></select><button type="button" disabled={currentPage <= 1} onClick={() => setPage((value) => Math.max(1, value - 1))} aria-label="Trang trước" className="rounded-lg border border-slate-200 p-1.5 disabled:opacity-40"><ChevronLeft size={16} /></button><span>{currentPage} / {pageCount}</span><button type="button" disabled={currentPage >= pageCount} onClick={() => setPage((value) => Math.min(pageCount, value + 1))} aria-label="Trang sau" className="rounded-lg border border-slate-200 p-1.5 disabled:opacity-40"><ChevronRight size={16} /></button></div>
           </footer>
         </div>
       </>}

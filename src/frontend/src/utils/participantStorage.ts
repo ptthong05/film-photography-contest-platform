@@ -27,7 +27,7 @@ const LEGACY_PARTICIPANT_KEYS = [
 export function getStoredAuthUser(): StoredAuthUser | null {
   if (typeof window === 'undefined') return null;
   try {
-    const raw = window.localStorage.getItem(AUTH_USER_KEY);
+    const raw = window.sessionStorage.getItem(AUTH_USER_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as StoredAuthUser;
     return parsed && typeof parsed.id === 'string' && parsed.id.trim() !== '' ? parsed : null;

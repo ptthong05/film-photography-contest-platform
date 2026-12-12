@@ -209,8 +209,6 @@ export const organizerJudgingService = {
       body: JSON.stringify({ awards }),
     }),
 
-  unpublish: (contestId: string) => request<void>(contestPath(contestId, '/results'), { method: 'DELETE' }),
-
   getResults: async (contestId: string): Promise<PublishedResult[]> => {
     const rows = await request<PublishedResult[]>(contestPath(contestId, '/results'));
     return rows.map((row) => ({

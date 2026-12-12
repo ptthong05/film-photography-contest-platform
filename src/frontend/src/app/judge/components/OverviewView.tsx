@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowRight, BookOpen, CircleCheck, ClipboardList, Hourglass, Image } from 'lucide-react';
+import { ArrowRight, BookOpen, CircleCheck, ClipboardList, Image } from 'lucide-react';
 import { judgeService } from '../../../services/judgeService';
 import { useFetch } from '../../../hooks/useFetch';
 import type { JudgeNotification, JudgeProfile, JudgeView } from '../../../types/judge';
@@ -11,7 +11,7 @@ import { StatCard } from './StatCard';
 const HERO_IMAGE_URL = 'https://picsum.photos/id/250/1600/700';
 
 const JUDGING_GUIDELINES = [
-  'Chấm độc lập, không trao đổi điểm với giám khảo khác trong khi vòng chấm đang diễn ra.',
+  'Chấm độc lập, không trao đổi điểm với giám khảo khác trong suốt thời gian chấm bài.',
   'Đánh giá đủ tất cả tiêu chí; điểm tổng được tính theo trọng số do ban tổ chức cấu hình.',
   'Đối chiếu ảnh với thông tin kỹ thuật (film stock, máy ảnh, scan) và âm bản nếu có.',
   'Có thể "Lưu nháp" nhiều lần; sau khi "Gửi đánh giá" phiếu chấm sẽ bị khóa.',
@@ -47,11 +47,10 @@ export function OverviewView({ profile, notifications, onNavigate, onOpenContest
         </p>
       </section>
 
-      <section className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4" aria-label="Thống kê nhanh">
+      <section className="grid grid-cols-1 gap-3 sm:grid-cols-3 sm:gap-4" aria-label="Thống kê nhanh">
         <StatCard icon={ClipboardList} tone="blue" value={stats.data?.assignedContests ?? '–'} label="Cuộc thi được phân công" />
         <StatCard icon={Image} tone="emerald" value={stats.data?.pendingSubmissions ?? '–'} label="Bài dự thi cần chấm" />
         <StatCard icon={CircleCheck} tone="indigo" value={stats.data?.evaluatedSubmissions ?? '–'} label="Đã chấm điểm" />
-        <StatCard icon={Hourglass} tone="amber" value={stats.data?.awaitingNextRound ?? '–'} label="Đang chờ vòng tiếp theo" />
       </section>
 
       <div className="grid gap-6 xl:grid-cols-[1fr_380px]">

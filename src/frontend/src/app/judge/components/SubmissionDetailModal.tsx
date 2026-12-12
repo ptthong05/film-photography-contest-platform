@@ -147,7 +147,6 @@ function ExtraInfoTab({ submission }: { submission: AssignedSubmission }) {
   const { metadata } = submission;
   const rows: [string, string][] = [
     ['Cuộc thi', submission.contestTitle],
-    ['Vòng chấm', submission.roundName],
     ['Ngày nộp', formatDate(submission.submittedAt)],
     ['ISO', String(metadata.iso ?? '—')],
     ['Số khung hình', metadata.frameNumber],

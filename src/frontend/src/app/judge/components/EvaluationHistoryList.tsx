@@ -3,7 +3,6 @@ import { judgeService } from '../../../services/judgeService';
 import { useFetch } from '../../../hooks/useFetch';
 import { formatDate } from '../../../utils/formatDate';
 import { AsyncState } from './AsyncState';
-import { StatusBadge } from './StatusBadge';
 
 interface EvaluationHistoryListProps {
   submissionId: string;
@@ -27,13 +26,12 @@ export function EvaluationHistoryList({ submissionId }: EvaluationHistoryListPro
       {history.map((item) => (
         <li key={`${item.roundName}-${item.evaluatedAt}`} className="rounded-xl border border-slate-200 p-4">
           <div className="flex items-center justify-between gap-2">
-            <p className="font-semibold text-slate-900">{item.roundName}</p>
+            <p className="font-semibold text-slate-900">Phiếu chấm chính thức</p>
             <span className="text-lg font-bold text-blue-700">{item.totalScore.toFixed(1)}</span>
           </div>
           <p className="mt-1 text-sm text-slate-600">{item.comment}</p>
           <div className="mt-2 flex items-center justify-between text-xs text-slate-400">
             <span>{formatDate(item.evaluatedAt)}</span>
-            {item.recommendNextRound && <StatusBadge kind="custom" label="Đề xuất vào vòng sau" tone="emerald" />}
           </div>
         </li>
       ))}

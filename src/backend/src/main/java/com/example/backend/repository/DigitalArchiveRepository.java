@@ -9,8 +9,8 @@ import com.example.backend.entity.DigitalArchive;
 
 @Repository
 public interface DigitalArchiveRepository extends JpaRepository<DigitalArchive, Long> {
-    List<DigitalArchive> findAllByOrderByArchiveYearDescCreatedAtDesc();
-    List<DigitalArchive> findByArchiveYear(Integer archiveYear);
-    List<DigitalArchive> findByAwardNameContainingIgnoreCase(String awardName);
-    List<DigitalArchive> findByTitleContainingIgnoreCase(String keyword);
+    List<DigitalArchive> findAllByOrderByArchiveYearDescCreatedAtDescIdDesc();
+    List<DigitalArchive> findByArchiveYearOrderByCreatedAtDescIdDesc(Integer archiveYear);
+    List<DigitalArchive> findByAwardNameContainingIgnoreCaseOrderByArchiveYearDescCreatedAtDescIdDesc(String awardName);
+    List<DigitalArchive> findByTitleContainingIgnoreCaseOrderByArchiveYearDescCreatedAtDescIdDesc(String keyword);
 }

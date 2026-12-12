@@ -1,25 +1,17 @@
-import React, { useState, useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import type { Portal } from '../../../../types/portal';
 import { Navbar } from '../Navbar';
 import { Footer } from '../Footer';
-import {
-  LEADERBOARD_PHOTOS,
-  type PhotoRankItem,
-} from './data';
 import { StateMessage } from '../../../../components/StateMessage';
-import { useFetch } from '../../../../hooks/useFetch';
-import { leaderboardService } from '../../../../services/leaderboardService';
+import { DEFAULT_PAGE_SIZE, Pagination, paginateItems } from '../../../../components/Pagination';
+import { fetchHomeAwardArchive, type HomeAwardPhoto } from '../../../../services/awardArchiveClient';
 import {
   Trophy,
-  ChevronDown,
   Search,
-  Heart,
   Camera,
   Film,
-  Award,
   Sparkles,
   ArrowRight,
-  TrendingUp,
   User,
 } from 'lucide-react';
 
@@ -27,7 +19,6 @@ interface LeaderboardPageProps {
   onGoHome: () => void;
   onSelectPortal?: (portal: Portal) => void;
   onOpenAuth: (mode: 'LOGIN' | 'REGISTER') => void;
-  onOpenAuthorProfile?: (authorName: string) => void;
   onOpenPhotoDetail?: (photoId: string) => void;
   onOpenContestDetail?: (contestId: string) => void;
 }
@@ -103,12 +94,49 @@ export function LeaderboardPage({
   onGoHome,
   onSelectPortal,
   onOpenAuth,
-  onOpenAuthorProfile,
   onOpenPhotoDetail,
-  onOpenContestDetail,
 }: LeaderboardPageProps) {
   const [activeTab, setActiveTab] = useState<'author' | 'work'>('author');
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [page, setPage] = useState(1);
+  const [awards, setAwards] = useState<HomeAwardPhoto[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    const loadAwards = async () => {
+      try {
+        const list = await fetchHomeAwardArchive();
+        if (active) {
+          setAwards(list);
+          setError(null);
+        }
+      } catch (err: unknown) {
+        if (active) {
+          setAwards([]);
+          setError(err instanceof Error ? err.message : 'Không tải được bảng xếp hạng từ kho lưu trữ.');
+        }
+      } finally {
+        if (active) setIsLoading(false);
+      }
+    };
+    void loadAwards();
+    const onRefresh = () => {
+      void loadAwards();
+    };
+    window.addEventListener('filmcontest:published-results-updated', onRefresh);
+    window.addEventListener('filmcontest:submissions-updated', onRefresh);
+    window.addEventListener('storage', onRefresh);
+    window.addEventListener('focus', onRefresh);
+    return () => {
+      active = false;
+      window.removeEventListener('filmcontest:published-results-updated', onRefresh);
+      window.removeEventListener('filmcontest:submissions-updated', onRefresh);
+      window.removeEventListener('storage', onRefresh);
+      window.removeEventListener('focus', onRefresh);
+    };
+  }, []);
 
   // Handle navigation from Navbar
   const handleNavigateTab = (tab: string) => {
@@ -127,29 +155,34 @@ export function LeaderboardPage({
     }
   };
 
-  // Filter Authors
-  const leaderboard = useFetch(leaderboardService.getTopParticipants);
-  const authorList = leaderboard.data ?? [];
+  const rankedEntries = useMemo(
+    () =>
+      [...awards].sort(
+        (a, b) => b.averageScore - a.averageScore || a.ranking - b.ranking || a.title.localeCompare(b.title, 'vi'),
+      ),
+    [awards],
+  );
 
-  const filteredAuthors = useMemo(() => {
-    return authorList.filter((author) => {
-      const matchSearch =
-        searchQuery.trim() === '' ||
-        author.participantName.toLowerCase().includes(searchQuery.toLowerCase());
-      return matchSearch;
-    });
-  }, [authorList, searchQuery]);
+  const filteredEntries = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return rankedEntries;
+    return rankedEntries.filter(
+      (item) =>
+        item.author.toLowerCase().includes(q) ||
+        item.title.toLowerCase().includes(q) ||
+        (item.contestName ?? '').toLowerCase().includes(q),
+    );
+  }, [rankedEntries, searchQuery]);
 
-  // Filter Photos
-  const filteredPhotos = useMemo(() => {
-    return LEADERBOARD_PHOTOS.filter((photo) => {
-      const matchSearch =
-        searchQuery.trim() === '' ||
-        photo.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        photo.authorName.toLowerCase().includes(searchQuery.toLowerCase());
-      return matchSearch;
-    });
-  }, [searchQuery]);
+  useEffect(() => {
+    setPage(1);
+  }, [activeTab, searchQuery, rankedEntries.length]);
+
+  const {
+    currentPage,
+    pageCount,
+    pageItems: pagedEntries,
+  } = paginateItems(filteredEntries, page, DEFAULT_PAGE_SIZE);
 
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col text-slate-800">
@@ -186,18 +219,17 @@ export function LeaderboardPage({
                 : 'text-slate-500 hover:text-slate-800'
             }`}
           >
-            Bảng xếp hạng cá nhân
+            Bảng xếp hạng tác giả (Top 1–4)
           </button>
           <button
-            disabled
-            title="Backend chưa cung cấp API xếp hạng tác phẩm"
-            className={`pb-3 text-sm sm:text-base font-semibold transition-all relative cursor-not-allowed ${
+            onClick={() => setActiveTab('work')}
+            className={`pb-3 text-sm sm:text-base font-semibold transition-all relative cursor-pointer ${
               activeTab === 'work'
                 ? 'text-blue-600 border-b-2 border-blue-600 -mb-px'
                 : 'text-slate-500 hover:text-slate-800'
             }`}
           >
-            Bảng xếp hạng tác phẩm (chưa có API)
+            Bảng xếp hạng tác phẩm đạt giải
           </button>
         </div>
 
@@ -229,101 +261,85 @@ export function LeaderboardPage({
 
         {/* 3. Table / Ranking Cards Container */}
         <div className="bg-white rounded-2xl shadow-xs border border-slate-200/80 overflow-hidden">
-          {/* TAB 1: BẢNG XẾP HẠNG CÁ NHÂN */}
+          {/* TAB 1: BẢNG XẾP HẠNG TÁC GIẢ TỪ KHO LƯU TRỮ (TOP 1-4) */}
           {activeTab === 'author' && (
             <div className="overflow-x-auto">
               {/* Table Header */}
               <div className="bg-[#f2f7fd] border-b border-slate-100 flex items-center px-4 sm:px-6 py-3.5 text-xs font-semibold text-blue-900/80 uppercase tracking-wider min-w-[620px]">
                 <div className="w-16 text-center">#</div>
-                <div className="flex-1 pl-2">Nhiếp ảnh gia</div>
-                <div className="w-28 sm:w-32 text-center">Tổng số giải</div>
-                <div className="w-36 sm:w-44 text-center">Giải theo hạng</div>
-                <div className="w-28 sm:w-32 text-right pr-2">Điểm tổng</div>
+                <div className="flex-1 pl-2">Tác giả</div>
+                <div className="w-52 pl-2">Cuộc thi &amp; Tác phẩm</div>
+                <div className="w-40 text-center">Giải thưởng</div>
+                <div className="w-28 sm:w-32 text-right pr-2">Điểm số</div>
               </div>
 
               {/* Table Rows */}
               <div className="divide-y divide-slate-100 min-w-[620px]">
-                {leaderboard.isLoading ? (
+                {isLoading ? (
                   <StateMessage message="Đang tải bảng xếp hạng..." />
-                ) : leaderboard.error ? (
-                  <StateMessage message={leaderboard.error} isError />
-                ) : filteredAuthors.length > 0 ? (
-                  filteredAuthors.map((item) => (
-                    <div
-                      key={item.participantId}
-                      onClick={() => onOpenAuthorProfile && onOpenAuthorProfile(item.participantName)}
-                      className="flex items-center px-4 sm:px-6 py-3.5 hover:bg-blue-50/40 transition-colors cursor-pointer group"
-                    >
-                      {/* Rank Column */}
-                      <div className="w-16 flex items-center justify-center shrink-0">
-                        {item.rank <= 3 ? (
-                          <RankMedalBadge rank={item.rank as 1 | 2 | 3} />
-                        ) : (
-                          <span className="font-bold text-slate-600 text-sm">{item.rank}</span>
-                        )}
-                      </div>
-
-                      {/* Photographer Info Column */}
-                      <div className="flex-1 pl-2 flex items-center gap-3 min-w-0">
-                        <div className="relative shrink-0">
-                          <span aria-hidden="true" className="flex w-10 h-10 sm:w-11 sm:h-11 items-center justify-center rounded-full bg-blue-100 font-bold text-blue-800 ring-2 ring-slate-100 group-hover:ring-blue-400">
-                            {item.participantName.split(/\s+/).slice(-2).map((part) => part[0]).join('').toLocaleUpperCase('vi-VN')}
-                          </span>
-                          {item.rank === 1 && (
-                            <span className="absolute -top-1 -right-1 w-4 h-4 bg-amber-400 rounded-full flex items-center justify-center text-[10px] shadow-xs text-white">
-                              👑
-                            </span>
+                ) : error ? (
+                  <StateMessage message={error} isError />
+                ) : filteredEntries.length > 0 ? (
+                  pagedEntries.map((item, idx) => {
+                    const rank = (currentPage - 1) * DEFAULT_PAGE_SIZE + idx + 1;
+                    return (
+                      <div
+                        key={`${item.contestId ?? 'c'}-${item.id}-${item.ranking}`}
+                        onClick={() => onOpenPhotoDetail?.(item.id)}
+                        className="flex items-center px-4 sm:px-6 py-3.5 hover:bg-blue-50/40 transition-colors cursor-pointer group"
+                      >
+                        <div className="w-16 flex items-center justify-center shrink-0">
+                          {rank <= 3 ? (
+                            <RankMedalBadge rank={rank as 1 | 2 | 3} />
+                          ) : (
+                            <span className="font-bold text-slate-600 text-sm">{rank}</span>
                           )}
                         </div>
-                        <div className="min-w-0">
-                          <h4 className="font-semibold text-slate-900 text-sm group-hover:text-blue-600 transition-colors truncate">
-                            {item.participantName}
-                          </h4>
-                          <span className="text-xs text-slate-400 flex items-center gap-1">
-                            <User className="w-3 h-3" /> Có giải thưởng đã công bố
+
+                        <div className="flex-1 pl-2 flex items-center gap-3 min-w-0">
+                          <div className="relative shrink-0">
+                            <span aria-hidden="true" className="flex w-10 h-10 sm:w-11 sm:h-11 items-center justify-center rounded-full bg-blue-100 font-bold text-blue-800 ring-2 ring-slate-100 group-hover:ring-blue-400">
+                              {item.author.split(/\s+/).slice(-2).map((part) => part[0]).join('').toLocaleUpperCase('vi-VN')}
+                            </span>
+                            {item.ranking === 1 && (
+                              <span className="absolute -top-1 -right-1 w-4 h-4 bg-amber-400 rounded-full flex items-center justify-center text-[10px] shadow-xs text-white">
+                                👑
+                              </span>
+                            )}
+                          </div>
+                          <div className="min-w-0">
+                            <h4 className="font-semibold text-slate-900 text-sm group-hover:text-blue-600 transition-colors truncate">
+                              {item.author}
+                            </h4>
+                            <span className="text-xs text-slate-400 flex items-center gap-1">
+                              <User className="w-3 h-3" /> Top {item.ranking} trong Kho lưu trữ
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="w-52 pl-2 min-w-0">
+                          <p className="truncate text-xs font-semibold text-slate-800">{item.title}</p>
+                          <p className="truncate text-[11px] text-slate-500">{item.contestName}</p>
+                        </div>
+
+                        <div className="w-40 text-center">
+                          <span className="inline-block rounded-full bg-amber-100 px-2.5 py-1 text-[11px] font-bold text-amber-800">
+                            {item.award ?? `Top ${item.ranking}`}
                           </span>
                         </div>
-                      </div>
 
-                      {/* Submission count */}
-                      <div className="w-28 sm:w-32 text-center font-medium text-slate-700 text-sm">
-                        {item.totalAwards}
-                      </div>
-
-                      {/* Prizes Trophies: Gold, Silver, Bronze */}
-                      <div className="w-36 sm:w-44 flex items-center justify-center gap-3 sm:gap-4 text-xs font-semibold">
-                        {/* Gold Trophy */}
-                        <div className="flex items-center gap-1 text-amber-600" title={`${item.firstAwards} Giải Nhất`}>
-                          <Trophy className="w-4 h-4 fill-amber-400 text-amber-500 shrink-0" />
-                          <span>{item.firstAwards}</span>
-                        </div>
-                        {/* Silver Trophy */}
-                        <div className="flex items-center gap-1 text-slate-500" title={`${item.secondAwards} Giải Nhì`}>
-                          <Trophy className="w-4 h-4 fill-slate-300 text-slate-400 shrink-0" />
-                          <span>{item.secondAwards}</span>
-                        </div>
-                        {/* Bronze Trophy */}
-                        <div className="flex items-center gap-1 text-amber-700/80" title={`${item.thirdAwards} Giải Ba`}>
-                          <Trophy className="w-4 h-4 fill-amber-600 text-amber-700 shrink-0" />
-                          <span>{item.thirdAwards}</span>
-                        </div>
-                        <div className="flex items-center gap-1 text-violet-600" title={`${item.honorableAwards} Giải Khuyến khích`}>
-                          <Award className="w-4 h-4 shrink-0" />
-                          <span>{item.honorableAwards}</span>
+                        <div className="w-28 sm:w-32 text-right pr-2">
+                          <span className="font-bold text-slate-900 text-base group-hover:text-blue-600 transition-colors tabular-nums">
+                            {item.averageScore.toFixed(1)}
+                          </span>
+                          <span className="text-[11px] text-slate-400 ml-1">/ 10</span>
                         </div>
                       </div>
-
-                      {/* Total Points */}
-                      <div className="w-28 sm:w-32 text-right pr-2">
-                        <span className="font-bold text-slate-900 text-base group-hover:text-blue-600 transition-colors">
-                          {item.totalPoints.toLocaleString('vi-VN')}
-                        </span>
-                      </div>
-                    </div>
-                  ))
+                    );
+                  })
                 ) : (
                   <div className="py-12 text-center text-slate-400 text-sm">
-                    Không tìm thấy nhiếp ảnh gia nào phù hợp với bộ lọc.
+                    Chưa có tác giả đạt giải phù hợp trong kho lưu trữ.
                   </div>
                 )}
               </div>
@@ -336,111 +352,111 @@ export function LeaderboardPage({
               {/* Table Header */}
               <div className="bg-[#f2f7fd] border-b border-slate-100 flex items-center px-4 sm:px-6 py-3.5 text-xs font-semibold text-blue-900/80 uppercase tracking-wider min-w-[720px]">
                 <div className="w-16 text-center">#</div>
-                <div className="flex-1 pl-2">Tác phẩm dự thi</div>
-                <div className="w-40 pl-2">Nhiếp ảnh gia</div>
-                <div className="w-36 text-center">Lượt bình chọn</div>
+                <div className="flex-1 pl-2">Tác phẩm đạt giải</div>
+                <div className="w-40 pl-2">Tác giả</div>
+                <div className="w-44 pl-2">Cuộc thi</div>
                 <div className="w-36 text-center">Giải thưởng</div>
-                <div className="w-28 text-right pr-2">Điểm tổng</div>
+                <div className="w-28 text-right pr-2">Điểm số</div>
               </div>
 
               {/* Table Rows */}
               <div className="divide-y divide-slate-100 min-w-[720px]">
-                {filteredPhotos.length > 0 ? (
-                  filteredPhotos.map((photo) => (
-                    <div
-                      key={photo.id}
-                      onClick={() => onOpenPhotoDetail && onOpenPhotoDetail(photo.id)}
-                      className="flex items-center px-4 sm:px-6 py-3.5 hover:bg-blue-50/40 transition-colors cursor-pointer group"
-                    >
-                      {/* Rank Column */}
-                      <div className="w-16 flex items-center justify-center shrink-0">
-                        {photo.rank <= 3 ? (
-                          <RankMedalBadge rank={photo.rank as 1 | 2 | 3} />
-                        ) : (
-                          <span className="font-bold text-slate-600 text-sm">{photo.rank}</span>
-                        )}
-                      </div>
+                {filteredEntries.length > 0 ? (
+                  pagedEntries.map((photo, idx) => {
+                    const rank = (currentPage - 1) * DEFAULT_PAGE_SIZE + idx + 1;
+                    return (
+                      <div
+                        key={`${photo.contestId ?? 'c'}-work-${photo.id}-${photo.ranking}`}
+                        onClick={() => onOpenPhotoDetail && onOpenPhotoDetail(photo.id)}
+                        className="flex items-center px-4 sm:px-6 py-3.5 hover:bg-blue-50/40 transition-colors cursor-pointer group"
+                      >
+                        <div className="w-16 flex items-center justify-center shrink-0">
+                          {rank <= 3 ? (
+                            <RankMedalBadge rank={rank as 1 | 2 | 3} />
+                          ) : (
+                            <span className="font-bold text-slate-600 text-sm">{rank}</span>
+                          )}
+                        </div>
 
-                      {/* Photo Thumbnail + Title Column */}
-                      <div className="flex-1 pl-2 flex items-center gap-3 min-w-0">
-                        <img
-                          src={photo.image}
-                          alt={photo.title}
-                          className="w-14 h-12 rounded-lg object-cover ring-1 ring-slate-200 group-hover:scale-105 transition-transform shrink-0"
-                        />
-                        <div className="min-w-0">
-                          <h4 className="font-semibold text-slate-900 text-sm group-hover:text-blue-600 transition-colors truncate">
-                            {photo.title}
-                          </h4>
-                          <p className="text-xs text-slate-400 flex items-center gap-2 mt-0.5">
-                            <span className="flex items-center gap-1">
-                              <Camera className="w-3 h-3" /> {photo.camera}
-                            </span>
-                            <span>•</span>
-                            <span className="flex items-center gap-1">
-                              <Film className="w-3 h-3" /> {photo.filmStock}
-                            </span>
-                          </p>
+                        <div className="flex-1 pl-2 flex items-center gap-3 min-w-0">
+                          <img
+                            src={photo.image}
+                            alt={photo.title}
+                            className="w-14 h-12 rounded-lg object-cover ring-1 ring-slate-200 group-hover:scale-105 transition-transform shrink-0"
+                          />
+                          <div className="min-w-0">
+                            <h4 className="font-semibold text-slate-900 text-sm group-hover:text-blue-600 transition-colors truncate">
+                              {photo.title}
+                            </h4>
+                            <p className="text-xs text-slate-400 flex items-center gap-2 mt-0.5 truncate">
+                              <span className="flex items-center gap-1 truncate">
+                                <Camera className="w-3 h-3 shrink-0" /> {photo.camera}
+                              </span>
+                              <span>•</span>
+                              <span className="flex items-center gap-1 truncate">
+                                <Film className="w-3 h-3 shrink-0" /> {photo.filmStock}
+                              </span>
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="w-40 pl-2 min-w-0">
+                          <span className="text-xs font-semibold text-slate-700 truncate block">
+                            {photo.author}
+                          </span>
+                        </div>
+
+                        <div className="w-44 pl-2 text-xs text-slate-600 truncate">
+                          {photo.contestName}
+                        </div>
+
+                        <div className="w-36 text-center">
+                          <span
+                            className={`inline-block px-2.5 py-1 rounded-full text-[11px] font-semibold ${
+                              photo.prizeRank === 'FIRST'
+                                ? 'bg-amber-100 text-amber-800'
+                                : photo.prizeRank === 'SECOND'
+                                ? 'bg-slate-100 text-slate-700 border border-slate-200'
+                                : photo.prizeRank === 'THIRD'
+                                ? 'bg-amber-50 text-amber-700 border border-amber-200/60'
+                                : 'bg-blue-50 text-blue-700'
+                            }`}
+                          >
+                            {photo.award ?? `Top ${photo.ranking}`}
+                          </span>
+                        </div>
+
+                        <div className="w-28 text-right pr-2">
+                          <span className="font-bold text-slate-900 text-base group-hover:text-blue-600 transition-colors tabular-nums">
+                            {photo.averageScore.toFixed(1)}
+                          </span>
+                          <span className="text-[11px] text-slate-400 ml-1">/ 10</span>
                         </div>
                       </div>
-
-                      {/* Author Column */}
-                      <div
-                        className="w-40 pl-2 flex items-center gap-2 min-w-0"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          if (onOpenAuthorProfile) onOpenAuthorProfile(photo.authorName);
-                        }}
-                      >
-                        <img
-                          src={photo.authorAvatar}
-                          alt={photo.authorName}
-                          className="w-7 h-7 rounded-full object-cover shrink-0"
-                        />
-                        <span className="text-xs font-medium text-slate-700 hover:text-blue-600 truncate">
-                          {photo.authorName}
-                        </span>
-                      </div>
-
-                      {/* Likes count */}
-                      <div className="w-36 text-center text-xs font-semibold text-rose-500 flex items-center justify-center gap-1">
-                        <Heart className="w-3.5 h-3.5 fill-rose-500 text-rose-500" />
-                        <span>{photo.likesCount.toLocaleString('vi-VN')}</span>
-                      </div>
-
-                      {/* Prize / Award Badge */}
-                      <div className="w-36 text-center">
-                        <span
-                          className={`inline-block px-2.5 py-1 rounded-full text-[11px] font-semibold ${
-                            photo.awardType === 'first'
-                              ? 'bg-amber-100 text-amber-800'
-                              : photo.awardType === 'second'
-                              ? 'bg-slate-100 text-slate-700 border border-slate-200'
-                              : photo.awardType === 'third'
-                              ? 'bg-amber-50 text-amber-700 border border-amber-200/60'
-                              : 'bg-blue-50 text-blue-700'
-                          }`}
-                        >
-                          {photo.award}
-                        </span>
-                      </div>
-
-                      {/* Total Points */}
-                      <div className="w-28 text-right pr-2">
-                        <span className="font-bold text-slate-900 text-base group-hover:text-blue-600 transition-colors">
-                          {photo.totalPoints.toFixed(1)}
-                        </span>
-                      </div>
-                    </div>
-                  ))
+                    );
+                  })
                 ) : (
                   <div className="py-12 text-center text-slate-400 text-sm">
-                    Không tìm thấy tác phẩm nào phù hợp với bộ lọc.
+                    Không tìm thấy tác phẩm nào phù hợp trong kho lưu trữ.
                   </div>
                 )}
               </div>
             </div>
           )}
+        </div>
+
+        <div className="mt-4">
+          <Pagination
+            page={currentPage}
+            totalPages={pageCount}
+            totalItems={filteredEntries.length}
+            pageSize={DEFAULT_PAGE_SIZE}
+            itemLabel={activeTab === 'author' ? 'tác giả' : 'tác phẩm'}
+            onChange={(nextPage) => {
+              setPage(nextPage);
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+          />
         </div>
 
         {/* 4. Bottom Information Card */}
@@ -454,7 +470,7 @@ export function LeaderboardPage({
                 Quy chế tính điểm bảng xếp hạng
               </h3>
               <p className="text-slate-600 text-xs sm:text-sm mt-0.5">
-                Điểm được tính từ các kết quả đã công bố: giải Nhất 10 điểm, giải Nhì 7 điểm, giải Ba 5 điểm và giải Khuyến khích 3 điểm.
+                Bảng xếp hạng tổng hợp trực tiếp tên tác giả, giải thưởng Top 1–4 và điểm đánh giá từ Kho lưu trữ tác phẩm đạt giải.
               </p>
             </div>
           </div>

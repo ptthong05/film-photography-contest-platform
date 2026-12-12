@@ -98,7 +98,7 @@ export function ResultsView({ onViewDetail }: ResultsViewProps) {
           </select>
         </label>
         <p className="text-sm text-slate-500">
-          Đã chấm <span className="font-semibold text-slate-800">{contest.evaluatedCount}/{contest.assignedCount}</span> bài · {contest.currentRound.name}
+          Đã chấm <span className="font-semibold text-slate-800">{contest.evaluatedCount}/{contest.assignedCount}</span> bài
         </p>
       </div>
 

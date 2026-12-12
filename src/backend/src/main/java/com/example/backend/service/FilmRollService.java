@@ -62,6 +62,7 @@ public class FilmRollService {
 
     public List<FilmRollResponse> list() {
         return rolls.findByParticipantId(actors.require(PARTICIPANT).id()).stream()
+                .sorted(java.util.Comparator.comparing(FilmRoll::getCreatedAt).reversed())
                 .map(this::response)
                 .toList();
     }

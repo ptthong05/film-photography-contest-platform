@@ -40,12 +40,19 @@ export function FeaturedArticlesSection({
     const handleSync = () => {
       void load();
     };
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') void load();
+    };
     window.addEventListener('filmcontest:articles-updated', handleSync);
     window.addEventListener('storage', handleSync);
+    window.addEventListener('focus', handleSync);
+    document.addEventListener('visibilitychange', handleVisibility);
     return () => {
       mounted = false;
       window.removeEventListener('filmcontest:articles-updated', handleSync);
       window.removeEventListener('storage', handleSync);
+      window.removeEventListener('focus', handleSync);
+      document.removeEventListener('visibilitychange', handleVisibility);
     };
   }, []);
 
@@ -75,7 +82,7 @@ export function FeaturedArticlesSection({
 
       {/* Grid of 4 Article Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-        {articles.map((article) => (
+        {articles.map((article, index) => (
           <article
             key={article.id}
             onClick={() => onSelectArticle?.(article)}
@@ -89,6 +96,11 @@ export function FeaturedArticlesSection({
                 className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
               />
               <div className="absolute inset-0 bg-gradient-to-t from-black/20 via-transparent to-transparent" />
+              {index === 0 && (
+                <span className="absolute top-3 left-3 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-600 text-white shadow-sm">
+                  Tâm điểm mới
+                </span>
+              )}
             </div>
 
             {/* Content */}
