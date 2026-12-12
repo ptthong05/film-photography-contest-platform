@@ -189,6 +189,65 @@ public class EventEmailService {
         }
     }
 
+    public EmailDispatchResult sendPasswordResetEmail(
+            String recipientEmail, String recipientName, String resetCode, String resetLink) {
+        String recipient = recipientEmail == null ? "" : recipientEmail.trim();
+        if (recipient.isBlank() || !EMAIL_PATTERN.matcher(recipient).matches()) {
+            throw new BadRequestException("Địa chỉ email nhận mã khôi phục không hợp lệ.");
+        }
+        String senderEmail = getSenderEmail();
+        JavaMailSender activeSender = buildActiveMailSender(senderEmail);
+        if (activeSender == null) {
+            throw new BadRequestException(
+                    "Hệ thống chưa cấu hình Mật khẩu ứng dụng Gmail (App Password) cho " + senderEmail
+                            + ". Vui lòng cấu hình trong Admin → Quản lý sự kiện để gửi email khôi phục mật khẩu.");
+        }
+        try {
+            MimeMessage message = activeSender.createMimeMessage();
+            MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
+            helper.setFrom(new InternetAddress(senderEmail, "FilmContest Support", "UTF-8"));
+            helper.setReplyTo(senderEmail);
+            helper.setTo(recipient);
+            helper.setSubject("[FilmContest] Khôi phục mật khẩu tài khoản của bạn");
+            String safeName = HtmlUtils.htmlEscape(
+                    recipientName == null || recipientName.isBlank() ? recipient : recipientName);
+            String safeCode = HtmlUtils.htmlEscape(resetCode);
+            String linkBlock = (resetLink != null && !resetLink.isBlank())
+                    ? "<p style=\"margin:20px 0\"><a href=\"" + HtmlUtils.htmlEscape(resetLink)
+                    + "\" style=\"display:inline-block;background:#2563EB;color:#FFFFFF;text-decoration:none;"
+                    + "font-weight:bold;padding:12px 22px;border-radius:10px\">Đặt lại mật khẩu mới</a></p>"
+                    : "";
+            helper.setText(
+                    "<div style=\"font-family:Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;"
+                            + "border:1px solid #E2E8F0;border-radius:14px;color:#0F172A;line-height:1.6\">"
+                            + "<h2 style=\"color:#0B356B;margin-top:0\">Yêu cầu đặt lại mật khẩu</h2>"
+                            + "<p>Xin chào <strong>" + safeName + "</strong>,</p>"
+                            + "<p>Hệ thống vừa nhận được yêu cầu quên mật khẩu cho tài khoản <strong>"
+                            + HtmlUtils.htmlEscape(recipient) + "</strong>.</p>"
+                            + "<p>Mã xác nhận khôi phục mật khẩu của bạn là:</p>"
+                            + "<div style=\"background:#EFF6FF;border:1px dashed #2563EB;border-radius:12px;"
+                            + "padding:14px 20px;text-align:center;font-size:28px;font-weight:800;letter-spacing:6px;color:#1D4ED8\">"
+                            + safeCode + "</div>"
+                            + linkBlock
+                            + "<p style=\"font-size:13px;color:#475569\">Nhập mã xác nhận này cùng <strong>Mật khẩu mới</strong> "
+                            + "và <strong>Nhập lại mật khẩu mới</strong> trên trang xác nhận để cập nhật mật khẩu vào hệ thống. "
+                            + "Mã có hiệu lực trong <strong>15 phút</strong>.</p>"
+                            + "<p style=\"font-size:12px;color:#64748B;margin-bottom:0\">"
+                            + "Nếu bạn không thực hiện yêu cầu này, hãy bỏ qua email này.</p>"
+                            + "</div>",
+                    true);
+            activeSender.send(message);
+            log.info("Đã gửi email khôi phục mật khẩu từ {} tới {}", senderEmail, recipient);
+            return new EmailDispatchResult(
+                    true,
+                    senderEmail,
+                    "Đã gửi email chứa mã xác nhận khôi phục mật khẩu tới " + recipient + ".");
+        } catch (Exception ex) {
+            log.error("Lỗi gửi email quên mật khẩu từ {} tới {}: {}", senderEmail, recipient, ex.getMessage());
+            throw new BadRequestException("Gửi email khôi phục mật khẩu thất bại (" + senderEmail + "): " + ex.getMessage());
+        }
+    }
+
     private JavaMailSender buildActiveMailSender(String senderEmail) {
         String effectivePassword = resolveEffectiveAppPassword();
         if (effectivePassword.isBlank()) {

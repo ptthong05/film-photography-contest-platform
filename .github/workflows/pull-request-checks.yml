@@ -157,6 +157,30 @@ jobs:
           java-version: '17'
           cache: maven
 
+      - name: Resolve Maven dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          if mvn --batch-mode --no-transfer-progress dependency:resolve-plugins dependency:go-offline; then
+            exit 0
+          fi
+
+          echo "Maven Central transient failure (e.g. 429), retrying with Google Maven Central mirror..."
+          sleep 5
+          mkdir -p "$HOME/.m2"
+          cat > "$HOME/.m2/settings.xml" <<'EOF'
+          <settings>
+            <mirrors>
+              <mirror>
+                <id>google-maven-central</id>
+                <mirrorOf>central</mirrorOf>
+                <url>https://maven-central.storage-download.googleapis.com/maven2</url>
+              </mirror>
+            </mirrors>
+          </settings>
+          EOF
+          mvn --batch-mode --no-transfer-progress dependency:resolve-plugins dependency:go-offline
+
       - name: Verify backend
         run: mvn --batch-mode --no-transfer-progress verify
 

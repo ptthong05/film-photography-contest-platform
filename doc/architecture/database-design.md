@@ -6,6 +6,7 @@ Hệ thống sử dụng **MySQL 8.0** (`film_photography_contest_management_db`
 ## 2. Nhóm bảng Người dùng, Phiên & Hồ sơ
 - `users`: `id` (UUID `varchar(36)` PK), `name`, `email` (unique), `phone` (unique), `password` (BCrypt), `role` (`ADMIN`, `ORGANIZER`, `JUDGE`, `PARTICIPANT`), `status` (`ACTIVE`/`LOCKED`), `must_change_password`.
 - `refresh_tokens`: Lưu trữ `token`, `user_id`, `expires_at` phục vụ gia hạn JWT.
+- `password_reset_tokens`: Lưu trữ mã khôi phục mật khẩu 6 chữ số (`user_id`, `email`, `code`, `expires_at`, `used`, `created_at`).
 - `judge_profiles`: Thông tin mở rộng cho giám khảo (`user_id`, `specialty`, `bio`, `avatar_url`).
 
 ## 3. Nhóm bảng Cuộc thi, Đăng ký & Phân công

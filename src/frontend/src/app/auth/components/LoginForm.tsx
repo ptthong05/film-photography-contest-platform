@@ -5,12 +5,19 @@ import { authService, type AuthUser } from '../../../services/authService';
 import { Toast, type ToastNotice } from '../../../components/Toast';
 
 interface LoginFormProps {
+  initialIdentifier?: string;
   onSwitchToRegister: () => void;
+  onSwitchToForgotPassword: (prefillEmail?: string) => void;
   onSubmitSuccess?: (user: AuthUser) => void;
 }
 
-export function LoginForm({ onSwitchToRegister, onSubmitSuccess }: LoginFormProps) {
-  const [identifier, setIdentifier] = useState('');
+export function LoginForm({
+  initialIdentifier = '',
+  onSwitchToRegister,
+  onSwitchToForgotPassword,
+  onSubmitSuccess,
+}: LoginFormProps) {
+  const [identifier, setIdentifier] = useState(initialIdentifier);
   const [identifierError, setIdentifierError] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -185,7 +192,7 @@ export function LoginForm({ onSwitchToRegister, onSubmitSuccess }: LoginFormProp
 
                 <button
                   type="button"
-                  onClick={() => alert('Vui lòng kiểm tra hộp thư email để khôi phục mật khẩu')}
+                  onClick={() => onSwitchToForgotPassword(identifier.includes('@') ? identifier.trim() : '')}
                   className="text-blue-600 hover:text-blue-700 hover:underline font-semibold cursor-pointer"
                 >
                   Quên mật khẩu?
