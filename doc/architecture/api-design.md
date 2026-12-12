@@ -9,6 +9,8 @@ Backend cung cấp hệ thống REST API trên Spring Boot 3 (`http://localhost:
 - `POST /api/auth/refresh-token`: Cấp lại `accessToken` khi token hiện tại hết hạn (Frontend `apiClient.ts` tự gọi khi gặp `401`/`403`).
 - `POST /api/auth/change-password`: Đổi mật khẩu (xóa cờ `mustChangePassword` cho lần đăng nhập đầu tiên).
 - `POST /api/auth/update-profile`: Cập nhật thông tin cơ bản tài khoản đang đăng nhập.
+- `POST /api/auth/forgot-password`: Gửi mã xác nhận 6 chữ số (kèm link đặt lại mật khẩu) qua Gmail SMTP tới email tài khoản đã đăng ký.
+- `POST /api/auth/reset-password`: Xác nhận mã khôi phục, kiểm tra mật khẩu mới + nhập lại mật khẩu mới và cập nhật mật khẩu mã hóa BCrypt trực tiếp vào CSDL.
 
 ## 3. Cuộc thi, Đăng ký & Tiêu chí
 - `ContestController` (`/api/contests`):

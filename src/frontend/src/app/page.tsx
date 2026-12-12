@@ -59,7 +59,7 @@ function parseRoute(): {
   if (lower === 'winning-photos' || lower === 'kho-anh-dat-giai') return { portal: 'WINNING_PHOTOS' };
   if (lower === 'articles' || lower === 'tin-tuc') return { portal: 'ARTICLES' };
   if (lower === 'guide' || lower === 'huong-dan') return { portal: 'GUIDE' };
-  if (lower === 'auth' || lower === 'dang-nhap' || lower === 'dang-ky') return { portal: 'AUTH' };
+  if (lower === 'auth' || lower === 'dang-nhap' || lower === 'dang-ky' || lower === 'forgot-password' || lower === 'quen-mat-khau') return { portal: 'AUTH' };
   if (lower === 'about' || lower === 'gioi-thieu') return { portal: 'ABOUT' };
   if (lower === 'terms' || lower === 'dieu-khoan' || lower === 'dieu-khoan-su-dung') return { portal: 'TERMS' };
   if (lower === 'privacy' || lower === 'chinh-sach' || lower === 'chinh-sach-bao-mat') return { portal: 'PRIVACY' };

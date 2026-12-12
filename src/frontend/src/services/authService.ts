@@ -529,4 +529,69 @@ export const authService = {
 
     return updatedUser;
   },
+
+  /** Gửi email chứa mã xác nhận khôi phục mật khẩu tới email người dùng */
+  async forgotPassword(email: string): Promise<{ sent: boolean; senderEmail: string; statusMessage: string }> {
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail || !cleanEmail.includes('@')) {
+      throw new Error('Vui lòng nhập địa chỉ email hợp lệ.');
+    }
+
+    const origin = typeof window !== 'undefined' ? window.location.origin : 'http://localhost:5173';
+    const response = await fetch(`${AUTH_API_URL}/auth/forgot-password`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: cleanEmail, origin }),
+    });
+
+    const data = await response.json().catch(() => null);
+    if (!response.ok) {
+      throw new Error(data?.message || 'Không thể gửi email khôi phục mật khẩu.');
+    }
+    return data as { sent: boolean; senderEmail: string; statusMessage: string };
+  },
+
+  /** Xác nhận mã khôi phục và cập nhật mật khẩu mới trực tiếp vào CSDL */
+  async resetPassword(payload: {
+    email: string;
+    code: string;
+    newPassword: string;
+    confirmPassword: string;
+  }): Promise<{ message: string }> {
+    const cleanEmail = payload.email.trim().toLowerCase();
+    const cleanCode = payload.code.trim();
+    if (!cleanEmail || !cleanEmail.includes('@')) {
+      throw new Error('Vui lòng nhập địa chỉ email hợp lệ.');
+    }
+    if (!cleanCode) {
+      throw new Error('Vui lòng nhập mã xác nhận đã gửi tới email của bạn.');
+    }
+    if (payload.newPassword !== payload.confirmPassword) {
+      throw new Error('Mật khẩu mới và nhập lại mật khẩu mới không khớp.');
+    }
+
+    const validation = validateStrongPassword(payload.newPassword);
+    if (!validation.isValid) {
+      throw new Error(validation.error || 'Mật khẩu mới không đáp ứng tiêu chuẩn an toàn.');
+    }
+
+    const response = await fetch(`${AUTH_API_URL}/auth/reset-password`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: cleanEmail,
+        code: cleanCode,
+        newPassword: payload.newPassword,
+        confirmPassword: payload.confirmPassword,
+      }),
+    });
+
+    const data = await response.json().catch(() => null);
+    if (!response.ok) {
+      throw new Error(data?.message || 'Không thể đặt lại mật khẩu. Vui lòng kiểm tra mã xác nhận.');
+    }
+    return {
+      message: data?.message || 'Đặt lại mật khẩu mới thành công!',
+    };
+  },
 };

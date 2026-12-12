@@ -2,15 +2,20 @@ package com.example.backend.service;
 
 import com.example.backend.dto.AuthResponse;
 import com.example.backend.dto.ChangePasswordRequest;
+import com.example.backend.dto.ForgotPasswordRequest;
 import com.example.backend.dto.LoginRequest;
 import com.example.backend.dto.RefreshTokenRequest;
 import com.example.backend.dto.RegisterRequest;
+import com.example.backend.dto.ResetPasswordRequest;
 import com.example.backend.dto.UpdateProfileRequest;
+import com.example.backend.entity.PasswordResetToken;
 import com.example.backend.entity.RefreshToken;
 import com.example.backend.entity.User;
 import com.example.backend.enums.Role;
+import com.example.backend.exception.BadRequestException;
 import com.example.backend.exception.DuplicateResourceException;
 import com.example.backend.exception.ResourceNotFoundException;
+import com.example.backend.repository.PasswordResetTokenRepository;
 import com.example.backend.repository.RefreshTokenRepository;
 import com.example.backend.repository.UserRepository;
 import com.example.backend.security.JwtService;
@@ -22,21 +27,40 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.security.SecureRandom;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
 
 @Service
 public class AuthService {
 
+    private static final SecureRandom RESET_RANDOM = new SecureRandom();
+    private static final Duration RESET_TOKEN_TTL = Duration.ofMinutes(15);
+
     private final UserRepository userRepository;
     private final RefreshTokenRepository refreshTokenRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
     private PortalNotificationSyncService portalNotificationSyncService;
+    private PasswordResetTokenRepository passwordResetTokenRepository;
+    private EventEmailService eventEmailService;
 
     @Autowired(required = false)
     public void setPortalNotificationSyncService(@Lazy PortalNotificationSyncService portalNotificationSyncService) {
         this.portalNotificationSyncService = portalNotificationSyncService;
+    }
+
+    @Autowired(required = false)
+    public void setPasswordResetTokenRepository(PasswordResetTokenRepository passwordResetTokenRepository) {
+        this.passwordResetTokenRepository = passwordResetTokenRepository;
+    }
+
+    @Autowired(required = false)
+    public void setEventEmailService(EventEmailService eventEmailService) {
+        this.eventEmailService = eventEmailService;
     }
 
     @Value("${app.jwt.refresh-expiration-ms}")
@@ -162,7 +186,82 @@ public class AuthService {
         }
 
         String newPwd = request.newPassword();
-        if (newPwd.length() < 8) {
+        validateStrongPassword(newPwd);
+
+        if (passwordEncoder.matches(newPwd, user.getPassword())) {
+            throw new IllegalArgumentException("Mật khẩu mới không được trùng với mật khẩu cũ!");
+        }
+
+        user.setPassword(passwordEncoder.encode(newPwd));
+        user.setMustChangePassword(false);
+        userRepository.save(user);
+    }
+
+    @Transactional
+    public EventEmailService.EmailDispatchResult requestPasswordReset(ForgotPasswordRequest request) {
+        if (passwordResetTokenRepository == null || eventEmailService == null) {
+            throw new BadRequestException("Dịch vụ khôi phục mật khẩu qua email chưa sẵn sàng.");
+        }
+        String cleanEmail = request.email() == null ? "" : request.email().trim().toLowerCase();
+        User user = userRepository.findByEmail(cleanEmail)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Không tìm thấy tài khoản nào được đăng ký với email: " + cleanEmail));
+
+        passwordResetTokenRepository.deleteByUser(user);
+
+        String code = String.format("%06d", RESET_RANDOM.nextInt(1_000_000));
+        PasswordResetToken resetToken = new PasswordResetToken();
+        resetToken.setUser(user);
+        resetToken.setEmail(user.getEmail());
+        resetToken.setCode(code);
+        resetToken.setExpiresAt(Instant.now().plus(RESET_TOKEN_TTL));
+        resetToken.setUsed(false);
+        passwordResetTokenRepository.save(resetToken);
+
+        String baseOrigin = (request.origin() != null && !request.origin().isBlank())
+                ? request.origin().trim().replaceAll("/+$", "")
+                : "http://localhost:5173";
+        String resetLink = baseOrigin + "/#/auth?mode=reset-password&email="
+                + URLEncoder.encode(user.getEmail(), StandardCharsets.UTF_8)
+                + "&code=" + URLEncoder.encode(code, StandardCharsets.UTF_8);
+
+        return eventEmailService.sendPasswordResetEmail(user.getEmail(), user.getName(), code, resetLink);
+    }
+
+    @Transactional
+    public void resetPassword(ResetPasswordRequest request) {
+        if (passwordResetTokenRepository == null) {
+            throw new BadRequestException("Dịch vụ khôi phục mật khẩu chưa sẵn sàng.");
+        }
+        String cleanEmail = request.email() == null ? "" : request.email().trim().toLowerCase();
+        String cleanCode = request.code() == null ? "" : request.code().trim();
+
+        PasswordResetToken token = passwordResetTokenRepository
+                .findTopByEmailIgnoreCaseAndCodeAndUsedFalseOrderByCreatedAtDesc(cleanEmail, cleanCode)
+                .orElseThrow(() -> new BadRequestException("Mã xác nhận không đúng hoặc đã được sử dụng."));
+
+        if (token.getExpiresAt().isBefore(Instant.now())) {
+            throw new BadRequestException("Mã xác nhận đã hết hạn. Vui lòng gửi lại yêu cầu quên mật khẩu.");
+        }
+
+        if (!request.newPassword().equals(request.confirmPassword())) {
+            throw new BadRequestException("Mật khẩu mới và nhập lại mật khẩu mới không khớp.");
+        }
+
+        validateStrongPassword(request.newPassword());
+
+        User user = token.getUser();
+        user.setPassword(passwordEncoder.encode(request.newPassword()));
+        user.setMustChangePassword(false);
+        userRepository.save(user);
+
+        token.setUsed(true);
+        passwordResetTokenRepository.save(token);
+        refreshTokenRepository.deleteByUser(user);
+    }
+
+    private static void validateStrongPassword(String newPwd) {
+        if (newPwd == null || newPwd.length() < 8) {
             throw new IllegalArgumentException("Mật khẩu mới phải có ít nhất 8 ký tự!");
         }
         if (!Character.isUpperCase(newPwd.charAt(0))) {
@@ -177,14 +276,6 @@ public class AuthService {
         if (!newPwd.matches(".*[!@#$%^&*(),.?\":{}|<>_\\-].*")) {
             throw new IllegalArgumentException("Mật khẩu mới phải chứa ít nhất một ký tự đặc biệt!");
         }
-
-        if (passwordEncoder.matches(newPwd, user.getPassword())) {
-            throw new IllegalArgumentException("Mật khẩu mới không được trùng với mật khẩu cũ!");
-        }
-
-        user.setPassword(passwordEncoder.encode(newPwd));
-        user.setMustChangePassword(false);
-        userRepository.save(user);
     }
 
     @Transactional

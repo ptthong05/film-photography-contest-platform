@@ -2,11 +2,14 @@ package com.example.backend.controller;
 
 import com.example.backend.dto.AuthResponse;
 import com.example.backend.dto.ChangePasswordRequest;
+import com.example.backend.dto.ForgotPasswordRequest;
 import com.example.backend.dto.LoginRequest;
 import com.example.backend.dto.RefreshTokenRequest;
 import com.example.backend.dto.RegisterRequest;
+import com.example.backend.dto.ResetPasswordRequest;
 import com.example.backend.dto.UpdateProfileRequest;
 import com.example.backend.service.AuthService;
+import com.example.backend.service.EventEmailService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -51,5 +54,20 @@ public class AuthController {
     @PostMapping("/update-profile")
     public ResponseEntity<AuthResponse.UserInfo> updateProfile(@RequestBody UpdateProfileRequest request) {
         return ResponseEntity.ok(authService.updateProfile(request));
+    }
+
+    @PostMapping("/forgot-password")
+    public ResponseEntity<EventEmailService.EmailDispatchResult> forgotPassword(
+            @Valid @RequestBody ForgotPasswordRequest request) {
+        return ResponseEntity.ok(authService.requestPasswordReset(request));
+    }
+
+    @PostMapping("/reset-password")
+    public ResponseEntity<Map<String, String>> resetPassword(
+            @Valid @RequestBody ResetPasswordRequest request) {
+        authService.resetPassword(request);
+        return ResponseEntity.ok(Map.of(
+                "message",
+                "Đặt lại mật khẩu mới thành công! Vui lòng đăng nhập lại bằng mật khẩu mới."));
     }
 }
