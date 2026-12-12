@@ -1,6 +1,8 @@
+import { useEffect, useState } from 'react';
 import type { AssignedSubmission, Evaluation } from '../../../types/judge';
 import { formatDate } from '../../../utils/formatDate';
 import { StatusBadge } from './StatusBadge';
+import { DEFAULT_PAGE_SIZE, Pagination, paginateItems } from '../../../components/Pagination';
 
 interface EvaluatedTableProps {
   submissions: AssignedSubmission[];
@@ -9,9 +11,21 @@ interface EvaluatedTableProps {
 }
 
 export function EvaluatedTable({ submissions, evaluations, onViewDetail }: EvaluatedTableProps) {
+  const [page, setPage] = useState(1);
+
+  useEffect(() => {
+    setPage(1);
+  }, [submissions.length]);
+
   if (submissions.length === 0) {
     return <p className="py-12 text-center text-sm text-slate-500">Bạn chưa gửi phiếu chấm nào trong cuộc thi này.</p>;
   }
+
+  const {
+    currentPage,
+    pageCount,
+    pageItems: pagedSubmissions,
+  } = paginateItems(submissions, page, DEFAULT_PAGE_SIZE);
 
   return (
     <div className="overflow-x-auto">
@@ -29,11 +43,11 @@ export function EvaluatedTable({ submissions, evaluations, onViewDetail }: Evalu
           </tr>
         </thead>
         <tbody className="divide-y divide-slate-100">
-          {submissions.map((submission, index) => {
+          {pagedSubmissions.map((submission, index) => {
             const evaluation = evaluations.find((item) => item.submissionId === submission.id);
             return (
               <tr key={submission.id} className="hover:bg-slate-50">
-                <td className="px-3 py-3 text-slate-500">{index + 1}</td>
+                <td className="px-3 py-3 text-slate-500">{(currentPage - 1) * DEFAULT_PAGE_SIZE + index + 1}</td>
                 <td className="px-3 py-3">
                   <img src={submission.thumbnailUrls[0]} alt={submission.title} className="h-12 w-16 rounded-md object-cover" loading="lazy" />
                 </td>
@@ -58,6 +72,16 @@ export function EvaluatedTable({ submissions, evaluations, onViewDetail }: Evalu
           })}
         </tbody>
       </table>
+      <div className="px-3 pb-3">
+        <Pagination
+          page={currentPage}
+          totalPages={pageCount}
+          totalItems={submissions.length}
+          pageSize={DEFAULT_PAGE_SIZE}
+          itemLabel="bài đã chấm"
+          onChange={setPage}
+        />
+      </div>
     </div>
   );
 }

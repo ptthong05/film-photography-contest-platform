@@ -7,7 +7,7 @@ import {
 import { Toast, type ToastNotice } from '../../../components/Toast';
 import { AdminSubmissionDetailPage } from './AdminSubmissionDetailPage';
 import { getAllUnifiedSubmissions } from '../../../services/contestSyncService';
-import { API_BASE_URL } from '../../../services/apiConfig';
+import { backendUrl, request } from '../../../services/apiClient';
 
 /**
  * Admin > Bài dự thi (màn hình 04).
@@ -101,7 +101,7 @@ const DEMO_SUBMISSIONS: Submission[] = DEMO_ROWS.map((row, index) => ({
   },
 }));
 
-const PAGE_SIZE = 6;
+const PAGE_SIZE = 15;
 const fmt = new Intl.NumberFormat('vi-VN');
 const formatDate = (date: string) => date.split('-').reverse().join('/');
 
@@ -248,69 +248,91 @@ export function SubmissionsView() {
     let isMounted = true;
     const loadSubmissions = async () => {
       try {
-        const res = await fetch(`${API_BASE_URL}/submissions`);
-        if (res.ok) {
-          interface ApiSubmissionItem {
-            id: number | string;
-            code?: string | null;
-            title?: string | null;
-            authorName?: string | null;
-            participantName?: string | null;
-            contestTitle?: string | null;
-            contestName?: string | null;
-            submittedAt?: string | null;
-            photoUrl?: string | null;
-            imageUrl?: string | null;
-            status?: string;
+        interface ApiSubmissionItem {
+          id: number | string;
+          code?: string | null;
+          title?: string | null;
+          authorName?: string | null;
+          participantName?: string | null;
+          contestTitle?: string | null;
+          contestName?: string | null;
+          submittedAt?: string | null;
+          createdAt?: string | null;
+          photoUrl?: string | null;
+          imageUrl?: string | null;
+          status?: string;
+          filmBrand?: string | null;
+          filmStock?: string | null;
+          iso?: number | string | null;
+          camera?: string | null;
+          cameraBody?: string | null;
+          lens?: string | null;
+          filmFormat?: string | null;
+          filmRoll?: string | null;
+          frameNumber?: string | null;
+          shootingLocation?: string | null;
+          location?: string | null;
+          developingLab?: string | null;
+          lab?: string | null;
+          scanningSpecs?: string | null;
+          scanSpec?: string | null;
+          description?: string | null;
+          metadata?: {
             filmBrand?: string | null;
+            filmStock?: string | null;
             iso?: number | string | null;
-            cameraBody?: string | null;
+            camera?: string | null;
             lens?: string | null;
             filmFormat?: string | null;
-            filmRoll?: string | null;
+            format?: string | null;
             frameNumber?: string | null;
-            location?: string | null;
-            lab?: string | null;
-            scanSpec?: string | null;
-            description?: string | null;
-            metadata?: {
-              filmStock?: string | null;
-              iso?: number | string | null;
-              camera?: string | null;
-              lens?: string | null;
-              format?: string | null;
-            } | null;
-          }
-          const data: unknown = await res.json();
-          if (Array.isArray(data) && data.length > 0 && isMounted) {
-            const mapped: Submission[] = (data as ApiSubmissionItem[]).map((item) => ({
+            shootingLocation?: string | null;
+            developingLab?: string | null;
+            scanningSpecs?: string | null;
+          } | null;
+        }
+        const data = await request<ApiSubmissionItem[]>('/submissions');
+        if (Array.isArray(data) && data.length > 0 && isMounted) {
+          const mapped: Submission[] = data.map((item) => {
+            const rawImage = item.photoUrl || item.imageUrl;
+            const resolvedImage = rawImage && rawImage.startsWith('/api/')
+              ? backendUrl(rawImage)
+              : rawImage || 'https://images.unsplash.com/photo-1514565131-fce0801e5785?auto=format&fit=crop&w=800&q=80';
+            const mappedStatus: SubmissionStatus =
+              item.status === 'VERIFIED' || item.status === 'APPROVED'
+                ? 'APPROVED'
+                : item.status === 'REJECTED'
+                ? 'REJECTED'
+                : 'PENDING';
+            const submittedSource = item.submittedAt || item.createdAt;
+            return {
               id: item.code || (typeof item.id === 'number' ? `SUB-${String(item.id).padStart(4, '0')}` : String(item.id)),
               title: item.title || 'Tác phẩm phim',
               author: item.authorName || item.participantName || 'Thí sinh',
               contest: item.contestTitle || item.contestName || 'Analog Moments 2026',
-              submittedAt: item.submittedAt ? item.submittedAt.slice(0, 10) : '2026-09-15',
-              image: item.photoUrl || item.imageUrl || 'https://images.unsplash.com/photo-1514565131-fce0801e5785?auto=format&fit=crop&w=800&q=80',
-              status: (item.status === 'APPROVED' ? 'APPROVED' : item.status === 'REJECTED' ? 'REJECTED' : 'PENDING') as SubmissionStatus,
+              submittedAt: submittedSource ? submittedSource.slice(0, 10) : '2026-09-15',
+              image: resolvedImage,
+              status: mappedStatus,
               duplicateCheck: 'PASS',
               aiImageCheck: 'PASS',
               metadataCheck: 'PASS',
               metadata: {
-                filmStock: item.filmBrand || item.metadata?.filmStock || 'Kodak Portra 400',
+                filmStock: item.filmStock || item.filmBrand || item.metadata?.filmStock || item.metadata?.filmBrand || 'Kodak Portra 400',
                 iso: Number(item.iso || item.metadata?.iso || 400),
-                camera: item.cameraBody || item.metadata?.camera || 'Nikon FM2',
+                camera: item.camera || item.cameraBody || item.metadata?.camera || 'Nikon FM2',
                 lens: item.lens || item.metadata?.lens || '50mm f/1.8',
-                format: item.filmFormat || item.metadata?.format || '35mm',
+                format: item.filmFormat || item.metadata?.filmFormat || item.metadata?.format || '35mm',
                 roll: item.filmRoll || 'ROLL-01',
-                frame: item.frameNumber || '12',
-                location: item.location || 'Hà Nội',
-                lab: item.lab || 'Lab 35',
-                scan: item.scanSpec || 'Noritsu HS-1800',
+                frame: item.frameNumber || item.metadata?.frameNumber || '12',
+                location: item.shootingLocation || item.location || item.metadata?.shootingLocation || 'Hà Nội',
+                lab: item.developingLab || item.lab || item.metadata?.developingLab || 'Lab 35',
+                scan: item.scanningSpecs || item.scanSpec || item.metadata?.scanningSpecs || 'Noritsu HS-1800',
               },
               reviewNote: item.description || 'Đã nộp bài hợp lệ.',
-            }));
-            setSubmissionsList(mapped);
-            return;
-          }
+            };
+          });
+          setSubmissionsList(mapped);
+          return;
         }
       } catch {
         // Fallback to unified submissions

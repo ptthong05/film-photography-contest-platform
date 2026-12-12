@@ -61,7 +61,7 @@ const FILTER_TABS: { id: ContestFilter; label: string }[] = [
   { id: 'UPCOMING', label: 'Sắp diễn ra' },
   { id: 'COMPLETED', label: 'Đã kết thúc' },
 ];
-const PAGE_SIZE = 5;
+const PAGE_SIZE = 15;
 const formatter = new Intl.NumberFormat('vi-VN');
 
 export function displayDate(value: string) {

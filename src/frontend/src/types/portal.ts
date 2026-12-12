@@ -8,26 +8,6 @@ export type Portal =
   | 'CONTESTS'
   | 'CONTEST_DETAIL'
   | 'PHOTO_DETAIL'
-  | 'AUTHOR_PROFILE'
-  | 'WINNING_PHOTOS'
-  | 'ARTICLES'
-  | 'ARTICLE_DETAIL'
-  | 'LEADERBOARD'
-  | 'GUIDE'
-  | 'ABOUT'
-  | 'TERMS'
-  | 'PRIVACY'
-  | 'CONTACT'
-  | 'EVENTS';
-
-export type DashboardPortal = Exclude<
-  Portal,
-  | 'HOME'
-  | 'AUTH'
-  | 'CONTESTS'
-  | 'CONTEST_DETAIL'
-  | 'PHOTO_DETAIL'
-  | 'AUTHOR_PROFILE'
   | 'WINNING_PHOTOS'
   | 'ARTICLES'
   | 'ARTICLE_DETAIL'
@@ -38,4 +18,24 @@ export type DashboardPortal = Exclude<
   | 'PRIVACY'
   | 'CONTACT'
   | 'EVENTS'
+  | 'EVENT_DETAIL';
+
+export type DashboardPortal = Exclude<
+  Portal,
+  | 'HOME'
+  | 'AUTH'
+  | 'CONTESTS'
+  | 'CONTEST_DETAIL'
+  | 'PHOTO_DETAIL'
+  | 'WINNING_PHOTOS'
+  | 'ARTICLES'
+  | 'ARTICLE_DETAIL'
+  | 'LEADERBOARD'
+  | 'GUIDE'
+  | 'ABOUT'
+  | 'TERMS'
+  | 'PRIVACY'
+  | 'CONTACT'
+  | 'EVENTS'
+  | 'EVENT_DETAIL'
 >;

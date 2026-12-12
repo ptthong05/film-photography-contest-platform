@@ -153,14 +153,10 @@ public class ResultService {
         return getScoring(contestId);
     }
 
-    /** Huỷ công bố để chỉnh lại giải; điểm chấm của giám khảo không bị ảnh hưởng */
-    @Transactional
+    /** Kết quả đã công bố chính thức không thể rút lại công bố */
     public void unpublish(Long contestId) {
         requireContest(contestId);
-        if (!resultRepository.existsByContestId(contestId)) {
-            throw new BadRequestException("Cuộc thi chưa công bố kết quả");
-        }
-        resultRepository.deleteByContestId(contestId);
+        throw new ConflictException("Kết quả đã công bố chính thức, không thể rút lại công bố");
     }
 
     /** Kết quả công khai; rỗng khi chưa công bố */
@@ -233,8 +229,10 @@ public class ResultService {
                             submission.getMetadata(),
                             result.getPublishedAt());
                 })
-                .sorted(Comparator.comparingInt(AwardArchiveResponse::year).reversed()
-                        .thenComparing(AwardArchiveResponse::contestTitle, Comparator.nullsLast(Comparator.naturalOrder()))
+                .sorted(Comparator.comparing(
+                                AwardArchiveResponse::publishedAt,
+                                Comparator.nullsLast(Comparator.reverseOrder()))
+                        .thenComparing(Comparator.comparingInt(AwardArchiveResponse::year).reversed())
                         .thenComparingInt(AwardArchiveResponse::ranking))
                 .toList();
     }

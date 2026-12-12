@@ -1,8 +1,9 @@
-import { useCallback } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Award, Info } from 'lucide-react';
 import { judgeService } from '../../../services/judgeService';
 import { useFetch } from '../../../hooks/useFetch';
 import { AsyncState } from './AsyncState';
+import { DEFAULT_PAGE_SIZE, Pagination, paginateItems } from '../../../components/Pagination';
 
 interface FinalResultsTableProps {
   contestId: string;
@@ -12,6 +13,17 @@ interface FinalResultsTableProps {
 export function FinalResultsTable({ contestId, isPublished }: FinalResultsTableProps) {
   const fetchResults = useCallback(() => judgeService.getContestResults(contestId), [contestId]);
   const { data: results, isLoading, error, refetch } = useFetch(fetchResults);
+  const [page, setPage] = useState(1);
+
+  useEffect(() => {
+    setPage(1);
+  }, [contestId]);
+
+  const {
+    currentPage,
+    pageCount,
+    pageItems: pagedResults,
+  } = paginateItems(results ?? [], page, DEFAULT_PAGE_SIZE);
 
   // Kết quả chỉ hiển thị sau khi ban tổ chức xác nhận và công bố (BR-008)
   if (!isPublished) {
@@ -40,7 +52,7 @@ export function FinalResultsTable({ contestId, isPublished }: FinalResultsTableP
           </tr>
         </thead>
         <tbody className="divide-y divide-slate-100">
-          {results.map((item) => (
+          {pagedResults.map((item) => (
             <tr key={item.rank} className="hover:bg-slate-50">
               <td className="px-3 py-3 font-bold text-slate-900">#{item.rank}</td>
               <td className="px-3 py-3 font-semibold text-slate-900">{item.submissionTitle}</td>
@@ -59,6 +71,16 @@ export function FinalResultsTable({ contestId, isPublished }: FinalResultsTableP
           ))}
         </tbody>
       </table>
+      <div className="px-3 pb-3">
+        <Pagination
+          page={currentPage}
+          totalPages={pageCount}
+          totalItems={results.length}
+          pageSize={DEFAULT_PAGE_SIZE}
+          itemLabel="kết quả"
+          onChange={setPage}
+        />
+      </div>
     </div>
   );
 }

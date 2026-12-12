@@ -12,7 +12,7 @@ type RoleFilter = UserRole | 'ALL';
 type StatusFilter = UserStatus | 'ALL';
 type SortOrder = 'newest' | 'oldest' | 'name';
 
-const PAGE_SIZE = 8;
+const PAGE_SIZE = 15;
 
 const ROLE_TABS: { value: RoleFilter; label: string }[] = [
   { value: 'ALL', label: 'Tất cả' },

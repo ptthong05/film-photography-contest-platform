@@ -29,7 +29,7 @@ type AssignmentRow = {
   progress: number;
 };
 
-const PAGE_SIZE = 10;
+const PAGE_SIZE = 15;
 const FILTERS: { id: AssignmentFilter; label: string }[] = [
   { id: "ALL", label: "Tất cả" },
   { id: "NOT_STARTED", label: "Chưa bắt đầu" },

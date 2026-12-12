@@ -28,13 +28,13 @@ public class DigitalArchiveService {
         List<DigitalArchive> archives;
 
         if (keyword != null && !keyword.trim().isEmpty()) {
-            archives = archiveRepository.findByTitleContainingIgnoreCase(keyword.trim());
+            archives = archiveRepository.findByTitleContainingIgnoreCaseOrderByArchiveYearDescCreatedAtDescIdDesc(keyword.trim());
         } else if (year != null) {
-            archives = archiveRepository.findByArchiveYear(year);
+            archives = archiveRepository.findByArchiveYearOrderByCreatedAtDescIdDesc(year);
         } else if (awardName != null && !awardName.trim().isEmpty()) {
-            archives = archiveRepository.findByAwardNameContainingIgnoreCase(awardName.trim());
+            archives = archiveRepository.findByAwardNameContainingIgnoreCaseOrderByArchiveYearDescCreatedAtDescIdDesc(awardName.trim());
         } else {
-            archives = archiveRepository.findAllByOrderByArchiveYearDescCreatedAtDesc();
+            archives = archiveRepository.findAllByOrderByArchiveYearDescCreatedAtDescIdDesc();
         }
 
         return archives.stream()

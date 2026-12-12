@@ -1,4 +1,4 @@
-import { request } from "./apiClient";
+import { backendUrl, request } from "./apiClient";
 import type { ArticleItem as UiArticleItem } from "../app/home/components/articles/data";
 
 export type ArticleStatus = "DRAFT" | "PUBLISHED" | "ARCHIVED";
@@ -9,7 +9,13 @@ export interface ArticleItem {
   summary?: string | null;
   content: string;
   coverImage?: string | null;
+  category?: string | null;
+  readTime?: string | null;
+  tags?: string | null;
   authorId: number;
+  authorUserId?: string | null;
+  authorName?: string | null;
+  authorAvatar?: string | null;
   contestId?: number | null;
   contestTitle?: string | null;
   status: ArticleStatus;
@@ -23,7 +29,12 @@ export interface ArticlePayload {
   summary?: string;
   content: string;
   coverImage?: string;
-  authorId: number;
+  category?: string;
+  readTime?: string;
+  tags?: string;
+  authorId?: number;
+  authorName?: string;
+  authorAvatar?: string;
   contestId?: number | null;
   status?: ArticleStatus;
 }
@@ -34,10 +45,21 @@ export const articleService = {
     return request<ArticleItem[]>(`/articles${query}`);
   },
 
+  getMyArticles: () => request<ArticleItem[]>("/articles/mine"),
+
   getArticlesByAuthor: (authorId: number | string) =>
     request<ArticleItem[]>(`/articles/author/${authorId}`),
 
   getArticleById: (id: number | string) => request<ArticleItem>(`/articles/${id}`),
+
+  uploadCover: async (file: File): Promise<{ url: string }> => {
+    const formData = new FormData();
+    formData.append("file", file);
+    return request<{ url: string }>("/articles/cover", {
+      method: "POST",
+      body: formData,
+    });
+  },
 
   createArticle: (payload: ArticlePayload) =>
     request<ArticleItem>("/articles", {
@@ -66,6 +88,12 @@ const DEFAULT_ARTICLE_IMAGE =
   "https://images.unsplash.com/photo-1514565131-fce0801e5785?auto=format&fit=crop&w=1200&q=80";
 const DEFAULT_AUTHOR_AVATAR =
   "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80";
+
+export function resolveArticleAssetUrl(url?: string | null): string | undefined {
+  if (!url) return undefined;
+  if (url.startsWith("/api/")) return backendUrl(url);
+  return url;
+}
 
 /** Chuyển UUID / ID người dùng thành số nguyên dương ổn định cho cột author_id (BIGINT). */
 export function stableNumericAuthorId(userId?: string | number | null): number {
@@ -122,26 +150,40 @@ export function mapApiArticleToUi(
     : new Date().toLocaleDateString("vi-VN");
   const wordCount = dto.content.trim().split(/\s+/).filter(Boolean).length;
   const mins = Math.max(2, Math.ceil(wordCount / 180));
+  const resolvedAuthorName = dto.authorName?.trim() || authorName || `Giám khảo #${dto.authorId}`;
+  const resolvedAvatar =
+    resolveArticleAssetUrl(dto.authorAvatar) ||
+    resolveArticleAssetUrl(authorAvatar) ||
+    DEFAULT_AUTHOR_AVATAR;
+  const parsedTags = dto.tags
+    ? dto.tags.split(",").map((tag) => tag.trim().replace(/^#/, "")).filter(Boolean)
+    : [];
 
   return {
     id: String(dto.id),
     title: dto.title,
     date: formattedDate,
-    image: dto.coverImage || DEFAULT_ARTICLE_IMAGE,
-    category: dto.contestTitle || "Góc nhìn giám khảo",
-    readTime: `${mins} phút đọc`,
+    image: resolveArticleAssetUrl(dto.coverImage) || DEFAULT_ARTICLE_IMAGE,
+    category: dto.category?.trim() || dto.contestTitle || "Góc nhìn giám khảo",
+    readTime: dto.readTime?.trim() || `${mins} phút đọc`,
     excerpt: dto.summary || dto.content.slice(0, 140),
     views: 120 + (dto.id % 50) * 7,
     likes: 18 + (dto.id % 30),
     author: {
-      name: authorName || `Giám khảo #${dto.authorId}`,
-      avatar: authorAvatar || DEFAULT_AUTHOR_AVATAR,
+      name: resolvedAuthorName,
+      avatar: resolvedAvatar,
       role: "Hội đồng Giám khảo FilmContest",
     },
-    tags: dto.contestTitle ? [dto.contestTitle, "Góc nhìn giám khảo"] : ["Góc nhìn giám khảo", "Nhiếp ảnh phim"],
+    tags: parsedTags.length > 0
+      ? parsedTags
+      : dto.contestTitle
+      ? [dto.contestTitle, "Góc nhìn giám khảo"]
+      : ["Góc nhìn giám khảo", "Nhiếp ảnh phim"],
     toc: [
       { id: "noi-dung-bai-viet", title: "Nội dung bài viết", level: 2 },
     ],
     contentHtml: `<div id="noi-dung-bai-viet">${plainTextToHtml(dto.content)}</div>`,
+    status: dto.status,
+    authorUserId: dto.authorUserId,
   };
 }

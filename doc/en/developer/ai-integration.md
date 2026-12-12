@@ -1,41 +1,40 @@
 # AI INTEGRATION GUIDE
 
 ## 1. Introduction
-This document provides instructions for Backend/Frontend Developers on how to interact with the internal AI Module when a Participant uploads a submission.
+This guide describes how the Java Backend integrates internal authenticity checks with the optional Python AI Microservice (`ai-module`, port `8000`) during submission precheck and final submission.
 
-## 2. AI Module API Endpoint (Internal)
-The Backend should call this endpoint asynchronously after the image is successfully saved to Cloud Storage.
+## 2. Synchronous 4-Layer Gate (`SubmissionAiVerificationService`)
+On `POST /api/submissions/precheck` or `POST /api/submissions` (active profile `tv3`), the backend runs:
+1. **Duplicate Detection (Java — `PerceptualDuplicateService`):** Computes DCT perceptual hashes and checks similarity against existing entries (default threshold `90%`).
+2. **EXIF & Forensics (Java — `ImageForensicsService`):** Inspects EXIF/XMP metadata for digital camera or AI software signatures.
+3. **Metadata Consistency (Java — `MetadataConsistencyService`):** Validates all 10 analog metadata fields and matches linked `FilmRoll` / `Frame` data.
+4. **Deepfake ViT & CLIP Tagging (Python — `AiModuleClient`):** If `AI_MODULE_BASE_URL` is configured and not disconnected by Admin, sends multipart image data to the Python service.
 
-- **Endpoint:** `POST http://ai-module:8000/analyze`
-- **Headers:** `Authorization: Bearer <Internal_Service_Token>`
+## 3. Backend ↔ AI Module Endpoints
+- **Primary Synchronous Multipart Endpoint:** `POST http://localhost:8000/analyze-file`
+- **Fallback URL-based Endpoint:** `POST http://localhost:8000/analyze` (`AiModuleAnalysisService.java`)
+- **Health Check:** `GET http://localhost:8000/health` (`AdminAiStatusService`)
+- **Auth Header:** `Authorization: Bearer <AI_MODULE_SERVICE_TOKEN>`
 
-### Request Payload
+### Example Response from `ai-module/app.py`
 ```json
 {
-  "submissionId": "65b4c1a2d3e4f50012abc",
-  "imageUrl": "https://storage.provider.com/images/film_scan_01.jpg",
-  "metadata": {
-    "filmStock": "Kodak Portra 400",
-    "camera": "Canon AE-1"
-  }
-}
-```
-
-### Response Payload
-```json
-{
-  "submissionId": "65b4c1a2d3e4f50012abc",
+  "submissionId": "precheck",
   "aiFlags": {
-    "isDuplicate": false,
+    "isDuplicate": null,
     "duplicateOf": null,
-    "isAiGenerated": true,
-    "aiConfidenceScore": 0.95
+    "isAiGenerated": null,
+    "aiConfidenceScore": 0.12
   },
-  "autoTags": ["Portrait", "Color", "Outdoor"]
+  "autoTags": ["street photography", "35mm film", "grain"],
+  "modelName": "buildborderless/CommunityForensics-DeepfakeDet-ViT",
+  "modelVersion": "1cb42f5",
+  "tagModelName": "openai/clip-vit-base-patch32",
+  "tagModelVersion": "3d74acf"
 }
 ```
+> **Note:** The Python module returns probability scores (`aiFlags.aiConfidenceScore`) and CLIP tag suggestions; Java enforces configurable thresholds from `AiConfigService` (default `generatedConfidence = 70%`).
 
-## 3. Backend Handling Flow
-1. The AI request must be executed asynchronously (via Message Queue or Async Thread) to prevent upload timeouts on the Participant's side.
-2. Upon receiving the response, the Backend updates the `aiVerification` field in the `Submissions` table.
-3. If `isDuplicate == true` or `isAiGenerated == true`: The system automatically changes the submission status to `PENDING_MANUAL_REVIEW` and triggers an urgent notification to the Contest Organizer.
+## 4. Backend Outcome Handling
+- **If any rule triggers:** `SubmissionService` throws `Tv3Exception` (HTTP `422`), blocking submission immediately with actionable error details so the participant must fix or replace the photo—there is no Organizer manual-override queue for flagged photos.
+- **If all checks pass:** The entry is persisted directly as `SubmissionStatus.VERIFIED` (`reviewedBy = "AI_AUTO"`), analysis metrics are saved to `ai_analysis_results`, and Organizer notifications are synced.

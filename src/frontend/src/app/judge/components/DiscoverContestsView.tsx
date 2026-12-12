@@ -20,6 +20,7 @@ import { roundService, type RoundItem } from '../../../services/roundService';
 import { toParticipantContest, type ParticipantContest } from '../../../services/unifiedContestService';
 import { formatDate } from '../../../utils/formatDate';
 import { AsyncState } from './AsyncState';
+import { DEFAULT_PAGE_SIZE, Pagination, paginateItems } from '../../../components/Pagination';
 
 interface DiscoverContestsViewProps {
   onOpenContest: (contestId: string) => void;
@@ -176,23 +177,15 @@ function JudgeContestDetail({
 
           {activeTab === 'timeline' && (
             <div className="space-y-3">
-              {rounds.length > 0 ? (
-                rounds.map((round) => (
-                  <div key={round.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
-                    <div>
-                      <p className="font-semibold text-slate-900">Vòng {round.roundOrder}: {round.name}</p>
-                      {round.description && <p className="text-xs text-slate-500">{round.description}</p>}
-                    </div>
-                    <span className="text-xs font-medium text-slate-600">
-                      {formatDate(round.startDate)} — {formatDate(round.endDate)}
-                    </span>
-                  </div>
-                ))
-              ) : (
-                <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-600">
-                  Thời gian diễn ra: <strong>{formatDate(contest.startDate)}</strong> đến <strong>{formatDate(contest.endDate)}</strong>
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
+                <div>
+                  <p className="font-semibold text-slate-900">Thời gian nhận bài &amp; tổ chức cuộc thi</p>
+                  {rounds[0]?.description && <p className="text-xs text-slate-500">{rounds[0].description}</p>}
                 </div>
-              )}
+                <span className="text-xs font-medium text-slate-600">
+                  {formatDate(rounds[0]?.startDate ?? contest.startDate)} — {formatDate(rounds[0]?.endDate ?? contest.endDate)}
+                </span>
+              </div>
             </div>
           )}
 
@@ -251,6 +244,7 @@ export function DiscoverContestsView({ onOpenContest }: DiscoverContestsViewProp
   const [error, setError] = useState<string | null>(null);
   const [statusTab, setStatusTab] = useState<StatusTab>('ALL');
   const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
   const [selectedContest, setSelectedContest] = useState<ParticipantContest | null>(null);
 
   const loadData = async () => {
@@ -295,6 +289,16 @@ export function DiscoverContestsView({ onOpenContest }: DiscoverContestsViewProp
       return `${item.title} ${item.organizer} ${item.category}`.toLocaleLowerCase('vi').includes(keyword);
     });
   }, [contests, statusTab, search]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [statusTab, search, contests.length]);
+
+  const {
+    currentPage,
+    pageCount,
+    pageItems: pagedContests,
+  } = paginateItems(filteredContests, page, DEFAULT_PAGE_SIZE);
 
   if (selectedContest) {
     return (
@@ -364,8 +368,9 @@ export function DiscoverContestsView({ onOpenContest }: DiscoverContestsViewProp
       )}
 
       {filteredContests.length > 0 && (
-        <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
-          {filteredContests.map((contest) => {
+        <div className="space-y-6">
+          <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
+            {pagedContests.map((contest) => {
             const isAssigned = assignedIds.has(contest.id);
             return (
               <article
@@ -438,6 +443,15 @@ export function DiscoverContestsView({ onOpenContest }: DiscoverContestsViewProp
               </article>
             );
           })}
+          </div>
+          <Pagination
+            page={currentPage}
+            totalPages={pageCount}
+            totalItems={filteredContests.length}
+            pageSize={DEFAULT_PAGE_SIZE}
+            itemLabel="cuộc thi"
+            onChange={setPage}
+          />
         </div>
       )}
     </div>

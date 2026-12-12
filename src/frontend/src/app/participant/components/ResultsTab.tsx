@@ -6,6 +6,7 @@ import { judgeService } from '../../../services/judgeService';
 import { organizerJudgingService } from '../../../services/organizerJudgingService';
 import { API_BASE_URL } from '../../../services/apiConfig';
 import { participantStorageKey } from '../../../utils/participantStorage';
+import { DEFAULT_PAGE_SIZE, Pagination, paginateItems } from '../../../components/Pagination';
 
 export interface ResultItem {
   id: string;
@@ -89,6 +90,7 @@ export function ResultsTab() {
   const [selectedResult, setSelectedResult] = useState<ResultItem | null>(null);
   const [showCelebration, setShowCelebration] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [page, setPage] = useState(1);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   const loadResults = useCallback(async () => {
@@ -404,7 +406,7 @@ export function ResultsTab() {
                 <p className="text-xs font-semibold text-blue-700 uppercase tracking-wider">Điểm tổng</p>
                 <div className="flex items-baseline gap-1">
                   <span className="text-2xl font-bold text-blue-600">{selectedResult.score}</span>
-                  <span className="text-xs font-medium text-slate-400">/ 100</span>
+                  <span className="text-xs font-medium text-slate-400">/ {Number(selectedResult.score) <= 10 ? 10 : 100}</span>
                 </div>
               </div>
               <div className="p-2.5 bg-blue-600 text-white rounded-xl shadow-xs">
@@ -512,8 +514,17 @@ export function ResultsTab() {
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-        {resultsList.map((res) => (
+        <div className="space-y-6">
+          {(() => {
+            const {
+              currentPage,
+              pageCount,
+              pageItems: pagedResults,
+            } = paginateItems(resultsList, page, DEFAULT_PAGE_SIZE);
+            return (
+              <>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+                  {pagedResults.map((res) => (
           <div
             key={res.id}
             className="bg-white rounded-xl border border-slate-200 shadow-xs hover:border-blue-400 hover:shadow-md transition duration-200 overflow-hidden flex flex-col justify-between group"
@@ -540,7 +551,7 @@ export function ResultsTab() {
                     <span className="truncate">{res.status}</span>
                   </div>
                   <div className="font-bold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200 text-[11px] shrink-0">
-                    ⭐ {res.score} / 100
+                    ⭐ {res.score} / {Number(res.score) <= 10 ? 10 : 100}
                   </div>
                 </div>
               </div>
@@ -556,6 +567,18 @@ export function ResultsTab() {
             </div>
           </div>
         ))}
+                </div>
+                <Pagination
+                  page={currentPage}
+                  totalPages={pageCount}
+                  totalItems={resultsList.length}
+                  pageSize={DEFAULT_PAGE_SIZE}
+                  itemLabel="kết quả"
+                  onChange={setPage}
+                />
+              </>
+            );
+          })()}
         </div>
       )}
     </div>

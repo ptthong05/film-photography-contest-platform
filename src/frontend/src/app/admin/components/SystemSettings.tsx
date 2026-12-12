@@ -1,4 +1,9 @@
 import { Camera, ImageUp, LockKeyhole, Settings2 } from 'lucide-react';
+import {
+  DEFAULT_SYSTEM_CONFIG,
+  normalizeSystemConfig,
+  type SystemConfig,
+} from '../../../services/systemConfigService';
 
 /** Tùy chọn cấu hình chung và bảo mật của hệ thống. */
 export type InterfaceLanguage = 'vi' | 'en';
@@ -7,39 +12,9 @@ export type DisplayDateFormat = 'DD/MM/YYYY' | 'MM/DD/YYYY' | 'YYYY-MM-DD';
 export type PageSize = 10 | 20 | 50;
 export type IdleMinutes = 15 | 30 | 60;
 
-export interface SystemSettingsData {
-  platformName: string;
-  description: string;
-  supportEmail: string;
-  logoDataUrl: string | null;
-  language: InterfaceLanguage;
-  timezone: DisplayTimezone;
-  dateFormat: DisplayDateFormat;
-  pageSize: PageSize;
-  requireTwoFactor: boolean;
-  idleMinutes: IdleMinutes;
-  allowMultipleDevices: boolean;
-  notifyUserRegistration: boolean;
-  notifyContestPublished: boolean;
-  notifySecurityEvents: boolean;
-}
+export type SystemSettingsData = SystemConfig;
 
-export const DEFAULT_SYSTEM_SETTINGS: SystemSettingsData = {
-  platformName: 'FilmContest',
-  description: 'Nền tảng tổ chức và quản lý cuộc thi nhiếp ảnh phim tích hợp AI',
-  supportEmail: 'admin@filmcontest.vn',
-  logoDataUrl: null,
-  language: 'vi',
-  timezone: 'Asia/Ho_Chi_Minh',
-  dateFormat: 'DD/MM/YYYY',
-  pageSize: 20,
-  requireTwoFactor: true,
-  idleMinutes: 30,
-  allowMultipleDevices: false,
-  notifyUserRegistration: true,
-  notifyContestPublished: true,
-  notifySecurityEvents: true,
-};
+export const DEFAULT_SYSTEM_SETTINGS: SystemSettingsData = DEFAULT_SYSTEM_CONFIG;
 
 /** Xác thực dữ liệu đọc từ API hoặc file JSON cấu hình trước khi áp dụng. */
 export function parseSystemSettings(raw: unknown): SystemSettingsData | null {
@@ -66,27 +41,7 @@ export function parseSystemSettings(raw: unknown): SystemSettingsData | null {
     typeof candidate.notifySecurityEvents !== 'boolean'
   ) return null;
 
-  const logoDataUrl =
-    typeof candidate.logoDataUrl === 'string' && candidate.logoDataUrl.trim().length > 0
-      ? candidate.logoDataUrl.trim()
-      : null;
-
-  return {
-    platformName: candidate.platformName as string,
-    description: candidate.description as string,
-    supportEmail: candidate.supportEmail as string,
-    logoDataUrl,
-    language: candidate.language as InterfaceLanguage,
-    timezone: candidate.timezone as DisplayTimezone,
-    dateFormat: candidate.dateFormat as DisplayDateFormat,
-    pageSize: candidate.pageSize as PageSize,
-    requireTwoFactor: candidate.requireTwoFactor as boolean,
-    idleMinutes: candidate.idleMinutes as IdleMinutes,
-    allowMultipleDevices: candidate.allowMultipleDevices as boolean,
-    notifyUserRegistration: candidate.notifyUserRegistration as boolean,
-    notifyContestPublished: candidate.notifyContestPublished as boolean,
-    notifySecurityEvents: candidate.notifySecurityEvents as boolean,
-  };
+  return normalizeSystemConfig(candidate);
 }
 
 interface SystemSettingsProps {

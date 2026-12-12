@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import type { Portal } from '../../../../types/portal';
 import { Navbar } from '../Navbar';
 import { Footer } from '../Footer';
 import type { PhotoDetailItem } from './data';
 import { ALL_PHOTOS_DATA } from './data';
+import { fetchHomeAwardArchive, type HomeAwardPhoto } from '../../../../services/awardArchiveClient';
 import {
   ChevronRight,
   Heart,
@@ -30,7 +31,6 @@ interface PhotoDetailPageProps {
   onGoContests: () => void;
   onSelectPhoto: (photoId: string) => void;
   onOpenAuth: (mode: 'LOGIN' | 'REGISTER') => void;
-  onOpenAuthorProfile?: (authorName: string) => void;
   onOpenWinningPhotos?: () => void;
   onSelectPortal?: (portal: Portal) => void;
 }
@@ -41,12 +41,30 @@ export function PhotoDetailPage({
   onGoContests,
   onSelectPhoto,
   onOpenAuth,
-  onOpenAuthorProfile,
   onOpenWinningPhotos,
   onSelectPortal,
 }: PhotoDetailPageProps) {
-  // Find photo by id or fallback to default
-  const photo: PhotoDetailItem = ALL_PHOTOS_DATA[photoId] || ALL_PHOTOS_DATA.p1;
+  const [archivePhotos, setArchivePhotos] = useState<HomeAwardPhoto[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    void fetchHomeAwardArchive()
+      .then((list) => {
+        if (active) setArchivePhotos(list);
+      })
+      .catch(() => {
+        if (active) setArchivePhotos([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const photo: PhotoDetailItem =
+    archivePhotos.find((item) => item.id === photoId) ??
+    ALL_PHOTOS_DATA[photoId] ??
+    archivePhotos[0] ??
+    ALL_PHOTOS_DATA.p1;
 
   const [isLiked, setIsLiked] = useState(() => {
     try {
@@ -125,7 +143,8 @@ export function PhotoDetailPage({
   };
 
   // Other related photos
-  const relatedPhotos = Object.values(ALL_PHOTOS_DATA).filter((p) => p.id !== photo.id).slice(0, 4);
+  const relatedSource = archivePhotos.length > 0 ? archivePhotos : Object.values(ALL_PHOTOS_DATA);
+  const relatedPhotos = relatedSource.filter((p) => p.id !== photo.id).slice(0, 4);
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-800 flex flex-col font-sans">
@@ -269,36 +288,25 @@ export function PhotoDetailPage({
           {/* Right Column: Full Details & Camera EXIF Specs (4-5 cols) */}
           <div className="lg:col-span-4 space-y-6">
 
-            {/* Author Profile Card */}
+            {/* Author Info Card */}
             <div className="bg-white p-6 rounded-3xl border border-slate-200/90 shadow-xs space-y-4">
-              <div
-                onClick={() => onOpenAuthorProfile?.(photo.author)}
-                className="group flex items-center justify-between p-2 -m-2 rounded-2xl hover:bg-slate-50 transition-colors cursor-pointer"
-                title="Bấm vào để xem thông tin tác giả, giải thưởng & các cuộc thi đã tham gia"
-              >
-                <div className="flex items-center gap-3.5">
-                  <div className="relative">
-                    <img
-                      src={photo.authorAvatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=150&q=80'}
-                      alt={photo.author}
-                      className="w-13 h-13 rounded-2xl object-cover border-2 border-slate-200 shadow-xs group-hover:border-blue-500 group-hover:scale-105 transition-all"
-                    />
-                    <div className="absolute -bottom-1 -right-1 w-4 h-4 rounded-full bg-blue-600 border border-white flex items-center justify-center">
-                      <Sparkles className="w-2.5 h-2.5 text-white" />
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Tác giả đạt giải</div>
-                    <h3 className="text-base font-bold text-slate-900 leading-tight group-hover:text-blue-600 transition-colors">
-                      {photo.author}
-                    </h3>
-                    <div className="text-xs text-blue-600 font-medium mt-0.5">Nhiếp ảnh gia phim</div>
+              <div className="flex items-center gap-3.5">
+                <div className="relative">
+                  <img
+                    src={photo.authorAvatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=150&q=80'}
+                    alt={photo.author}
+                    className="w-13 h-13 rounded-2xl object-cover border-2 border-slate-200 shadow-xs"
+                  />
+                  <div className="absolute -bottom-1 -right-1 w-4 h-4 rounded-full bg-blue-600 border border-white flex items-center justify-center">
+                    <Sparkles className="w-2.5 h-2.5 text-white" />
                   </div>
                 </div>
-
-                <div className="flex items-center gap-1 text-xs font-semibold text-blue-600 group-hover:translate-x-1 transition-transform">
-                  <span className="hidden sm:inline text-[11px]">Xem hồ sơ</span>
-                  <ChevronRight className="w-4 h-4" />
+                <div>
+                  <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Tác giả đạt giải</div>
+                  <h3 className="text-base font-bold text-slate-900 leading-tight">
+                    {photo.author}
+                  </h3>
+                  <div className="text-xs text-blue-600 font-medium mt-0.5">Nhiếp ảnh gia phim</div>
                 </div>
               </div>
 

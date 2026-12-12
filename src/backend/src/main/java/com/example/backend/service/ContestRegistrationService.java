@@ -84,8 +84,8 @@ public class ContestRegistrationService {
         }
         requireOrganizerOrAdmin(actor);
         List<ContestRegistration> registrations = (status != null)
-                ? registrationRepository.findByContestIdAndStatus(contestId, status)
-                : registrationRepository.findByContestId(contestId);
+                ? registrationRepository.findByContestIdAndStatusOrderByRegisteredAtDescIdDesc(contestId, status)
+                : registrationRepository.findByContestIdOrderByRegisteredAtDescIdDesc(contestId);
 
         return registrations.stream()
                 .map(this::toResponse)
@@ -96,7 +96,7 @@ public class ContestRegistrationService {
         if (actor == null || (actor.role() != Role.ADMIN && !actor.id().equals(userId))) {
             throw new Tv3Exception(403, "Không có quyền xem đơn đăng ký của người khác");
         }
-        return registrationRepository.findByUserId(userId)
+        return registrationRepository.findByUserIdOrderByRegisteredAtDescIdDesc(userId)
                 .stream()
                 .map(this::toResponse)
                 .collect(Collectors.toList());

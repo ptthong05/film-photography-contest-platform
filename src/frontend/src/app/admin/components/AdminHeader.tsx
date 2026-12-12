@@ -20,7 +20,7 @@ const NOTIF_TITLES: Record<AdminNotificationType, string> = {
   SYSTEM_MESSAGE: 'Thông báo từ Quản trị viên',
 };
 
-// Tiêu đề và mô tả của 9 màn hình Admin.
+// Tiêu đề và mô tả của các màn hình Admin.
 const ADMIN_PAGE_INFO: Record<AdminView, { title: string; description: string }> = {
   dashboard: {
     title: '1. Tổng quan',
@@ -38,24 +38,28 @@ const ADMIN_PAGE_INFO: Record<AdminView, { title: string; description: string }>
     title: '4. Quản lý bài dự thi',
     description: 'Theo dõi và xem tình trạng các bài dự thi',
   },
+  events: {
+    title: '5. Quản lý sự kiện',
+    description: 'Tạo, chỉnh sửa sự kiện hiển thị trên Trang chủ và theo dõi thư mời đăng ký',
+  },
   archive: {
-    title: '5. Kho dữ liệu',
+    title: '6. Kho dữ liệu',
     description: 'Lưu trữ và tra cứu các bài dự thi đạt giải',
   },
   'ai-settings': {
-    title: '6. Cấu hình AI',
+    title: '7. Cấu hình AI',
     description: 'Thiết lập các tính năng AI hỗ trợ quản lý cuộc thi',
   },
   settings: {
-    title: '7. Cài đặt hệ thống',
-    description: 'Quản lý cấu hình chung của nền tảng',
+    title: '8. Cài đặt hệ thống',
+    description: 'Quản lý cấu hình chung và nội dung Trang chủ của nền tảng',
   },
   logs: {
-    title: '8. Nhật ký log',
+    title: '9. Nhật ký log',
     description: 'Theo dõi các hoạt động trong hệ thống',
   },
   profile: {
-    title: '9. Hồ sơ cá nhân',
+    title: '10. Hồ sơ cá nhân',
     description: 'Quản lý thông tin tài khoản của bạn',
   },
 };

@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import {
   BrainCircuit,
+  CalendarDays,
   Camera,
   ChevronRight,
   ClipboardList,
@@ -10,7 +11,6 @@ import {
   Settings,
   Trophy,
   UserCircle,
-  UserRoundCheck,
   Users,
   type LucideIcon,
 } from 'lucide-react';
@@ -23,6 +23,7 @@ export type AdminView =
   | 'users'
   | 'contests'
   | 'submissions'
+  | 'events'
   | 'archive'
   | 'ai-settings'
   | 'settings'
@@ -47,6 +48,7 @@ const ADMIN_MENU_ITEMS: AdminMenuItem[] = [
   { id: 'users', label: 'Quản lý người dùng', icon: Users },
   { id: 'contests', label: 'Quản lý cuộc thi', icon: Trophy },
   { id: 'submissions', label: 'Bài dự thi', icon: FileImage },
+  { id: 'events', label: 'Quản lý sự kiện', icon: CalendarDays },
   { id: 'archive', label: 'Kho dữ liệu', icon: Database },
   { id: 'ai-settings', label: 'Cấu hình AI', icon: BrainCircuit },
   { id: 'settings', label: 'Cài đặt hệ thống', icon: Settings },

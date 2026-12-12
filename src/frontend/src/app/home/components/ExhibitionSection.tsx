@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Award, ArrowRight, Eye, Heart, Sparkles } from 'lucide-react';
-import { getPublishedWinningPhotos, type PublishedWinningPhoto } from '../../../services/publishedAwardService';
+import { Award, ArrowRight, Eye, Heart } from 'lucide-react';
+import { fetchHomeAwardArchive, type HomeAwardPhoto } from '../../../services/awardArchiveClient';
 
 const STORAGE_LIKED_KEY = 'film_contest_liked_photos';
 const STORAGE_LIKES_COUNT_KEY = 'film_contest_photo_likes_counts';
@@ -30,16 +30,36 @@ export function ExhibitionSection({
     }
   });
 
-  const [publishedPhotos, setPublishedPhotos] = useState<PublishedWinningPhoto[]>(getPublishedWinningPhotos);
+  const [publishedPhotos, setPublishedPhotos] = useState<HomeAwardPhoto[]>([]);
 
   useEffect(() => {
-    setPublishedPhotos(getPublishedWinningPhotos());
-    const handleStorage = () => setPublishedPhotos(getPublishedWinningPhotos());
-    window.addEventListener('storage', handleStorage);
-    return () => window.removeEventListener('storage', handleStorage);
+    let active = true;
+    const loadAwards = async () => {
+      try {
+        const list = await fetchHomeAwardArchive();
+        if (active) setPublishedPhotos(list);
+      } catch {
+        if (active) setPublishedPhotos([]);
+      }
+    };
+    void loadAwards();
+    const handleRefresh = () => {
+      void loadAwards();
+    };
+    window.addEventListener('filmcontest:published-results-updated', handleRefresh);
+    window.addEventListener('filmcontest:submissions-updated', handleRefresh);
+    window.addEventListener('storage', handleRefresh);
+    window.addEventListener('focus', handleRefresh);
+    return () => {
+      active = false;
+      window.removeEventListener('filmcontest:published-results-updated', handleRefresh);
+      window.removeEventListener('filmcontest:submissions-updated', handleRefresh);
+      window.removeEventListener('storage', handleRefresh);
+      window.removeEventListener('focus', handleRefresh);
+    };
   }, []);
 
-  const winningPhotos = publishedPhotos.slice(0, 4);
+  const winningPhotos = publishedPhotos;
 
   const handleToggleLike = (e: React.MouseEvent, photoId: string, baseLikes: number) => {
     e.stopPropagation();
@@ -88,8 +108,13 @@ export function ExhibitionSection({
         </button>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-        {winningPhotos.map((photo) => (
+      {winningPhotos.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-500">
+          Chưa có tác phẩm đạt giải nào được Ban tổ chức công bố vào kho lưu trữ.
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+          {winningPhotos.map((photo) => (
           <div
             key={photo.id}
             onClick={() => onSelectPhoto?.(photo.id)}
@@ -141,7 +166,8 @@ export function ExhibitionSection({
             </div>
           </div>
         ))}
-      </div>
+        </div>
+      )}
     </section>
   );
 }

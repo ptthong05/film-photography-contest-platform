@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Search,
   X,
@@ -20,9 +21,9 @@ import type { Portal } from '../../../../types/portal';
 import { contestService } from '../../../../services/contestService';
 import type { Contest } from '../../../../types/contest';
 import { ALL_PHOTOS_DATA } from '../photosHighlight/data';
-import { ALL_AUTHORS_DATA } from '../authors/data';
-import { ALL_ARTICLES_LIST } from '../articles/data';
-import { EVENTS_PAGE_CONTENT } from '../pages/EventsPage';
+import { getAllUnifiedArticles, type ArticleItem as UiArticleItem } from '../articles/data';
+import { articleService, mapApiArticleToUi } from '../../../../services/articleService';
+import { eventService, type FilmEvent } from '../../../../services/eventService';
 
 interface HeaderSearchModalProps {
   isOpen: boolean;
@@ -30,11 +31,11 @@ interface HeaderSearchModalProps {
   onSelectPortal?: (portal: Portal) => void;
 }
 
-export type SearchCategory = 'all' | 'contest' | 'photo' | 'author' | 'article' | 'event';
+export type SearchCategory = 'all' | 'contest' | 'photo' | 'article' | 'event';
 
 export interface SearchResultItem {
   id: string;
-  type: 'contest' | 'photo' | 'author' | 'article' | 'event';
+  type: 'contest' | 'photo' | 'article' | 'event';
   typeLabel: string;
   title: string;
   subtitle: string;
@@ -64,12 +65,36 @@ export function HeaderSearchModal({
   const [activeCategory, setActiveCategory] = useState<SearchCategory>('all');
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [apiContests, setApiContests] = useState<Contest[]>([]);
+  const [apiEvents, setApiEvents] = useState<FilmEvent[]>([]);
+  const [apiArticles, setApiArticles] = useState<UiArticleItem[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
+  const modalBoxRef = useRef<HTMLDivElement>(null);
 
-  // Auto focus input and load real contests when modal opens
+  useEffect(() => {
+    if (!isOpen) return;
+    const handlePointerDownOutside = (event: MouseEvent | TouchEvent) => {
+      const target = event.target as Node | null;
+      if (modalBoxRef.current && target && !modalBoxRef.current.contains(target)) {
+        onClose();
+      }
+    };
+    document.addEventListener('mousedown', handlePointerDownOutside);
+    document.addEventListener('touchstart', handlePointerDownOutside);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDownOutside);
+      document.removeEventListener('touchstart', handlePointerDownOutside);
+    };
+  }, [isOpen, onClose]);
+
+  // Auto focus input and load real contests/events/articles when modal opens
   useEffect(() => {
     if (isOpen) {
       contestService.getContests().then(setApiContests).catch(() => setApiContests([]));
+      eventService.getPublicEvents().then(setApiEvents).catch(() => setApiEvents([]));
+      articleService
+        .getPublishedArticles()
+        .then((items) => setApiArticles(items.map((item) => mapApiArticleToUi(item))))
+        .catch(() => setApiArticles([]));
       setTimeout(() => {
         inputRef.current?.focus();
       }, 50);
@@ -118,24 +143,13 @@ export function HeaderSearchModal({
       });
     });
 
-    // 3. Nhiếp ảnh gia / Tác giả (Authors)
-    Object.values(ALL_AUTHORS_DATA).forEach((a) => {
-      list.push({
-        id: `author-${a.id}`,
-        type: 'author',
-        typeLabel: 'Nhiếp ảnh gia',
-        title: a.name,
-        subtitle: a.bio || a.headline || `${a.photosCount} tác phẩm • ${a.awardsCount} giải thưởng`,
-        meta: `${a.location || 'Việt Nam'} • Thiết bị chính: ${a.favoriteGear?.join(', ') || 'Máy ảnh cơ'}`,
-        image: a.avatar,
-        badge: 'Tác giả',
-        badgeColor: 'bg-indigo-100 text-indigo-800',
-        url: `#/author/${encodeURIComponent(a.name)}`,
-      });
-    });
-
-    // 4. Bài viết & Cẩm nang (Articles)
-    ALL_ARTICLES_LIST.forEach((art) => {
+    // 3. Bài viết & Cẩm nang (Articles từ CSDL + cẩm nang)
+    const dbTitles = new Set(apiArticles.map((a) => a.title.toLowerCase()));
+    const combinedArticles = [
+      ...apiArticles,
+      ...getAllUnifiedArticles().filter((a) => !dbTitles.has(a.title.toLowerCase())),
+    ];
+    combinedArticles.forEach((art) => {
       list.push({
         id: `article-${art.id}`,
         type: 'article',
@@ -150,8 +164,8 @@ export function HeaderSearchModal({
       });
     });
 
-    // 5. Sự kiện & Workshop (Events)
-    EVENTS_PAGE_CONTENT.events.forEach((ev) => {
+    // 5. Sự kiện & Workshop (Events từ CSDL)
+    apiEvents.forEach((ev) => {
       list.push({
         id: `event-${ev.id}`,
         type: 'event',
@@ -162,12 +176,12 @@ export function HeaderSearchModal({
         image: ev.thumbnail,
         badge: ev.category,
         badgeColor: 'bg-rose-100 text-rose-800',
-        url: `#/events`,
+        url: `#/event/${ev.id}`,
       });
     });
 
     return list;
-  }, [apiContests]);
+  }, [apiContests, apiEvents, apiArticles]);
 
   // Filtered search results
   const filteredResults = useMemo(() => {
@@ -239,8 +253,6 @@ export function HeaderSearchModal({
         return <Trophy className="w-4 h-4 text-amber-500" />;
       case 'photo':
         return <Camera className="w-4 h-4 text-blue-500" />;
-      case 'author':
-        return <Users className="w-4 h-4 text-emerald-500" />;
       case 'article':
         return <BookOpen className="w-4 h-4 text-purple-500" />;
       case 'event':
@@ -258,15 +270,28 @@ export function HeaderSearchModal({
     'Tone màu ấm',
   ];
 
-  if (!isOpen) return null;
+  if (!isOpen || typeof document === 'undefined') return null;
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center pt-12 sm:pt-20 px-4 bg-slate-950/60 backdrop-blur-sm animate-fade-in">
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[999] flex items-start justify-center pt-12 sm:pt-20 px-4 bg-slate-950/60 backdrop-blur-sm animate-fade-in"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
       {/* Background click to close */}
       <div className="fixed inset-0" onClick={onClose} />
 
       {/* Main Search Modal Box */}
-      <div className="relative w-full max-w-2xl bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden z-10 flex flex-col max-h-[82vh]">
+      <div
+        ref={modalBoxRef}
+        onClick={(e) => e.stopPropagation()}
+        onMouseDown={(e) => e.stopPropagation()}
+        className="relative w-full max-w-2xl bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden z-10 flex flex-col max-h-[82vh]"
+      >
         {/* Search Header Input */}
         <div className="relative flex items-center px-4 py-3.5 border-b border-slate-200 bg-white">
           <Search className="w-5 h-5 text-blue-600 mr-3 shrink-0" />
@@ -312,7 +337,6 @@ export function HeaderSearchModal({
             { id: 'all', label: 'Tất cả' },
             { id: 'contest', label: 'Cuộc thi' },
             { id: 'photo', label: 'Tác phẩm' },
-            { id: 'author', label: 'Nhiếp ảnh gia' },
             { id: 'article', label: 'Cẩm nang' },
             { id: 'event', label: 'Sự kiện' },
           ].map((cat) => (
@@ -538,6 +562,7 @@ export function HeaderSearchModal({
           </span>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

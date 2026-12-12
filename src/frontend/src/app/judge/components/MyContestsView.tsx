@@ -1,7 +1,9 @@
+import { useState } from 'react';
 import { judgeService } from '../../../services/judgeService';
 import { useFetch } from '../../../hooks/useFetch';
 import { formatDate } from '../../../utils/formatDate';
 import { AsyncState } from './AsyncState';
+import { DEFAULT_PAGE_SIZE, Pagination, paginateItems } from '../../../components/Pagination';
 import { ContestProgressItem } from './ContestProgressItem';
 
 interface MyContestsViewProps {
@@ -10,6 +12,12 @@ interface MyContestsViewProps {
 
 export function MyContestsView({ onOpenContest }: MyContestsViewProps) {
   const { data: contests, isLoading, error, refetch } = useFetch(judgeService.getContests);
+  const [page, setPage] = useState(1);
+  const {
+    currentPage,
+    pageCount,
+    pageItems: pagedContests,
+  } = paginateItems(contests ?? [], page, DEFAULT_PAGE_SIZE);
 
   return (
     <div className="space-y-4">
@@ -20,14 +28,14 @@ export function MyContestsView({ onOpenContest }: MyContestsViewProps) {
           <p className="mt-1 text-sm text-slate-500">Khi Ban tổ chức phân công chấm thi cho bạn, các cuộc thi sẽ hiển thị tại đây.</p>
         </div>
       )}
-      {contests?.map((contest) => (
+      {pagedContests.map((contest) => (
         <section key={contest.id} className="judge-card px-5">
           <ContestProgressItem contest={contest} onOpenContest={onOpenContest} />
           <div className="grid gap-4 border-t border-slate-100 py-4 text-sm md:grid-cols-[220px_1fr]">
             <div className="space-y-1 text-slate-600">
-              <p className="font-medium text-slate-900">{contest.currentRound.name}</p>
+              <p className="font-medium text-slate-900">Thời gian chấm điểm</p>
               <p>
-                Thời gian chấm: {formatDate(contest.currentRound.startDate)} - {formatDate(contest.currentRound.endDate)}
+                {formatDate(contest.currentRound.startDate)} - {formatDate(contest.currentRound.endDate)}
               </p>
             </div>
             <div>
@@ -43,6 +51,14 @@ export function MyContestsView({ onOpenContest }: MyContestsViewProps) {
           </div>
         </section>
       ))}
+      <Pagination
+        page={currentPage}
+        totalPages={pageCount}
+        totalItems={contests?.length ?? 0}
+        pageSize={DEFAULT_PAGE_SIZE}
+        itemLabel="cuộc thi"
+        onChange={setPage}
+      />
     </div>
   );
 }

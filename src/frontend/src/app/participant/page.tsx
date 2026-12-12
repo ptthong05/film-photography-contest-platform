@@ -10,7 +10,12 @@ import { FilmRollTab } from './components/FilmRollTab';
 import { SubmitEntryForm } from './components/SubmitEntryForm';
 import { MyEntriesList } from './components/MyEntriesList';
 import { ResultsTab } from './components/ResultsTab';
+import {
+  PublishedResultCelebrationModal,
+  type PublishedCelebrationItem,
+} from './components/PublishedResultCelebrationModal';
 import { authService } from '../../services/authService';
+import { organizerJudgingService } from '../../services/organizerJudgingService';
 import {
   notificationService,
   resolveParticipantNotificationTab,
@@ -119,6 +124,91 @@ export default function ParticipantPage({ onGoHome }: ParticipantPageProps) {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const mobileCloseButtonRef = useRef<HTMLButtonElement>(null);
   const [notifications, setNotifications] = useState<UserNotification[]>([]);
+  const [celebrationItems, setCelebrationItems] = useState<PublishedCelebrationItem[]>([]);
+
+  const checkNewlyPublishedResults = useCallback(async () => {
+    const authUser = authService.getCurrentUser();
+    if (!authService.getToken() || !authUser?.id) {
+      setCelebrationItems([]);
+      return;
+    }
+    try {
+      const storageKey = participantStorageKey('celebrated_published_results');
+      let seenKeys: string[] = [];
+      try {
+        const raw = localStorage.getItem(storageKey);
+        const parsed = raw ? JSON.parse(raw) : [];
+        if (Array.isArray(parsed)) seenKeys = parsed;
+      } catch {
+        seenKeys = [];
+      }
+      const seenSet = new Set(seenKeys);
+
+      const mySubs = await submissionService.getMySubmissionsRaw().catch(() => []);
+      if (mySubs.length === 0) return;
+
+      const mySubIds = new Set(mySubs.map((s) => s.id));
+      const contestMap = new Map(
+        mySubs.map((s) => [String(s.contestId), s.contestTitle || `Cuộc thi #${s.contestId}`]),
+      );
+      const contestIds = [...new Set(mySubs.map((s) => String(s.contestId)).filter(Boolean))];
+      const outcomes = await Promise.allSettled(
+        contestIds.map(async (cid) => ({
+          contestId: cid,
+          rows: await organizerJudgingService.getResults(cid),
+        })),
+      );
+
+      const pending: PublishedCelebrationItem[] = [];
+      for (const outcome of outcomes) {
+        if (outcome.status !== 'fulfilled') continue;
+        const { contestId, rows } = outcome.value;
+        for (const row of rows) {
+          if (!mySubIds.has(row.submissionId)) continue;
+          const celebrationKey = `${contestId}::${row.submissionId}::${row.publishedAt ?? ''}`;
+          if (seenSet.has(celebrationKey)) continue;
+          pending.push({
+            celebrationKey,
+            contestId,
+            contestTitle: contestMap.get(contestId) || `Cuộc thi #${contestId}`,
+            submissionId: row.submissionId,
+            title: row.title,
+            imageUrl: row.imageUrl,
+            ranking: row.ranking,
+            averageScore: Number(row.averageScore ?? 0),
+            prizeRank: row.prizeRank,
+            publishedAt: row.publishedAt ?? '',
+          });
+        }
+      }
+      if (pending.length > 0) {
+        setCelebrationItems(pending);
+      }
+    } catch {
+      // ignore background celebration sync failure
+    }
+  }, []);
+
+  const dismissCelebration = (goToResults = false) => {
+    try {
+      const storageKey = participantStorageKey('celebrated_published_results');
+      const raw = localStorage.getItem(storageKey);
+      const existing: string[] = raw ? JSON.parse(raw) : [];
+      const merged = Array.from(
+        new Set([
+          ...(Array.isArray(existing) ? existing : []),
+          ...celebrationItems.map((item) => item.celebrationKey),
+        ]),
+      );
+      localStorage.setItem(storageKey, JSON.stringify(merged));
+    } catch {
+      // ignore storage error
+    }
+    setCelebrationItems([]);
+    if (goToResults) {
+      handleNavigateTab('results');
+    }
+  };
 
   const loadNotifications = useCallback(async () => {
     if (!authService.getToken()) {
@@ -135,11 +225,14 @@ export default function ParticipantPage({ onGoHome }: ParticipantPageProps) {
 
   useEffect(() => {
     void loadNotifications();
+    void checkNewlyPublishedResults();
     const onRefresh = () => {
       void loadNotifications();
+      void checkNewlyPublishedResults();
     };
     const timer = window.setInterval(onRefresh, 30000);
     window.addEventListener('notificationsChanged', onRefresh);
+    window.addEventListener('filmcontest:published-results-updated', onRefresh);
     window.addEventListener('authChanged', onRefresh);
     window.addEventListener('entrySubmitted', onRefresh);
     window.addEventListener('filmcontest:submissions-updated', onRefresh);
@@ -150,6 +243,7 @@ export default function ParticipantPage({ onGoHome }: ParticipantPageProps) {
     return () => {
       window.clearInterval(timer);
       window.removeEventListener('notificationsChanged', onRefresh);
+      window.removeEventListener('filmcontest:published-results-updated', onRefresh);
       window.removeEventListener('authChanged', onRefresh);
       window.removeEventListener('entrySubmitted', onRefresh);
       window.removeEventListener('filmcontest:submissions-updated', onRefresh);
@@ -158,7 +252,7 @@ export default function ParticipantPage({ onGoHome }: ParticipantPageProps) {
       window.removeEventListener('filmcontest:contests-updated', onRefresh);
       window.removeEventListener('focus', onRefresh);
     };
-  }, [loadNotifications]);
+  }, [loadNotifications, checkNewlyPublishedResults]);
 
   const bellItems = useMemo(() => notifications.slice(0, 10).map(toBellNotificationItem), [notifications]);
   const unreadCount = useMemo(() => notifications.filter((item) => !item.isRead).length, [notifications]);
@@ -607,6 +701,14 @@ export default function ParticipantPage({ onGoHome }: ParticipantPageProps) {
             <X size={20} aria-hidden="true" />
           </button>
         </div>
+      )}
+
+      {celebrationItems.length > 0 && (
+        <PublishedResultCelebrationModal
+          items={celebrationItems}
+          onClose={() => dismissCelebration(false)}
+          onViewDetails={() => dismissCelebration(true)}
+        />
       )}
     </div>
   );

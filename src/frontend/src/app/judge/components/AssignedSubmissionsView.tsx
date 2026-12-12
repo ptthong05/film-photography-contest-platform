@@ -8,7 +8,7 @@ import { AsyncState } from './AsyncState';
 import { Pagination } from './Pagination';
 import { SubmissionTable } from './SubmissionTable';
 
-const PAGE_SIZE_OPTIONS = [6, 12, 24];
+const PAGE_SIZE_OPTIONS = [15, 30, 50];
 
 const STATUS_OPTIONS: { value: EvaluationStatus; label: string }[] = [
   { value: 'NOT_STARTED', label: 'Chưa chấm' },

@@ -1,27 +1,25 @@
 # HỆ THỐNG THIẾT KẾ (DESIGN SYSTEM)
 
 ## 1. Triết lý thiết kế (Design Philosophy)
-Hệ thống thiết kế của "AI-powered Film Photography Contest Management Platform" tập trung vào sự tối giản, làm nổi bật các tác phẩm nhiếp ảnh phim. 
-- **Dark Mode (Chế độ tối):** Là chế độ mặc định để giúp hiển thị màu sắc và độ tương phản của ảnh phim một cách chân thực nhất.
-- **Tập trung vào hình ảnh (Visual-First):** Các nút bấm và thanh điều hướng được làm chìm (subtle) để không tranh giành sự chú ý với tác phẩm dự thi.
+Giao diện của nền tảng được thiết kế theo phong cách **Light Mode hiện đại, độ tương phản cao, tập trung vào khả năng đọc rõ ràng** (`src/frontend/src/app/globals.css`), kết hợp các thẻ trắng sạch trên nền xám sáng cùng thanh điều hướng bên màu xanh navy đậm đặc trưng cho từng cổng quản trị và Trang chủ công khai.
 
-## 2. Bảng màu (Color Palette)
-- **Background (Nền):** `#121212` (Đen nhám, giúp giảm mỏi mắt khi giám khảo chấm thi lâu).
-- **Surface (Bề mặt thẻ/khung):** `#1E1E1E`
-- **Primary (Màu chủ đạo):** `#D4AF37` (Vàng kim loại - Gợi nhớ đến ánh sáng của phim và các giải thưởng danh giá).
-- **Text (Chữ):**
-  - Chữ chính: `#E0E0E0` (Trắng xám)
-  - Chữ phụ: `#9E9E9E` (Xám)
-- **Semantic (Cảnh báo/Trạng thái):**
-  - **Lỗi/AI Cảnh báo (Error):** `#CF6679` (Đỏ pastel - Dùng khi AI phát hiện ảnh trùng lặp hoặc ảnh AI sinh ra).
-  - **Thành công (Success):** `#03DAC6` (Xanh mòng két - Dùng khi bài thi được duyệt).
+## 2. Bảng màu (Color Palette — `globals.css`)
+- **Nền tổng thể (`body`):** `#F8FAFC` (Xám sáng nhẹ, giúp nội dung và thẻ ảnh nổi bật, dễ theo dõi lâu dài).
+- **Surface (Bề mặt thẻ/khung):** `#FFFFFF` (`--color-surface`) với viền `#E2E8F0` (`--color-border`).
+- **Primary (Màu chủ đạo):** `#2563EB` (`--color-primary`) / `#1F6BFF` (`--color-brand-500`), hover `#1D4ED8` (`--color-primary-hover`).
+- **Sidebar / Navigation Navy:** `#0F172A` (`--color-sidebar`), `#0B356B`, `#071336`–`#12296B` (`--color-navy-950/900/800`), chữ chính `#0F172A`, chữ phụ `#64748B` (`--color-muted`).
+- **Semantic (Trạng thái & Cảnh báo):**
+  - **Thành công / Đã duyệt / Đã công bố:** `emerald` (`bg-emerald-50`, `text-emerald-700`, `#10B981`).
+  - **Chờ xử lý / Nổi bật:** `amber` (`bg-amber-50`, `text-amber-700`).
+  - **Lỗi / Từ chối / Chặn AI:** `rose` (`bg-rose-50`, `text-rose-700`).
 
 ## 3. Typography (Kiểu chữ)
-Sử dụng các font chữ không chân (Sans-serif) hiện đại:
-- **Heading (Tiêu đề):** `Inter` hoặc `Playfair Display` (tạo cảm giác nghệ thuật, cổ điển cho các tiêu đề lớn).
-- **Body (Nội dung):** `Roboto` hoặc `Inter` (dễ đọc, hiển thị tốt thông số kỹ thuật nhỏ).
+- Hệ thống font không chân gốc hiện đại: `ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif` đảm bảo hiển thị sắc nét tiếng Việt và thông số kỹ thuật trên mọi thiết bị.
 
-## 4. Components chính
-1. **Photo Card (Thẻ ảnh):** Hiển thị ảnh kèm một thanh overlay mờ (glassmorphism) chứa thông số cơ bản: *Film Stock, Camera, ISO*.
-2. **AI Badge (Huy hiệu AI):** Các huy hiệu cảnh báo nhỏ hiển thị góc màn hình giám khảo (VD: ⚠️ *AI Flag: Duplicate 89%*).
-3. **Rating Slider (Thanh chấm điểm):** Cho phép giám khảo trượt để chấm điểm các tiêu chí (0-10) thay vì nhập số, giúp thao tác nhanh hơn.
+## 4. Các mẫu UI & Thành phần cốt lõi
+1. **Fixed Sticky Headers:** Thanh tiêu đề trên Trang chủ (`Navbar.tsx`) và 4 cổng (`AdminHeader.tsx`, `PortalHeader.tsx`, `JudgeHeader.tsx`) dùng `sticky top-0` để luôn cố định khi cuộn trang.
+2. **History Back Navigation (`BackButton.tsx`):** Hỗ trợ nút quay lại theo lịch sử điều hướng thực tế giữa các màn hình con và cổng chính.
+3. **Pagination (`Pagination.tsx`):** Phân trang đồng nhất `DEFAULT_PAGE_SIZE = 15` (15 mục/trang) cho danh sách cuộc thi, bài dự thi, đơn đăng ký, bài viết, kho ảnh, sự kiện và nhật ký.
+4. **Scoring Panel (`ScoringPanel.tsx`):** Thanh chọn điểm cho Giám khảo theo thang **`1–10`** (bước `0.5`, `MIN_SCORE = 1`) cho từng tiêu chí của 1 vòng chấm duy nhất, kèm bảng thông số kỹ thuật phim luôn hiển thị cạnh ảnh (`SubmissionInfo.tsx`).
+5. **Precheck Feedback & Celebration Modal:** Khối phản hồi kiểm duyệt AI trực tiếp tại form nộp bài của Thí sinh (ẩn nút nộp khi chưa đạt) và `PublishedResultCelebrationModal` hiển thị thông báo chúc mừng khi BTC công bố giải.
+6. **Force Change Password Modal (`ForceChangePasswordModal.tsx`):** Hộp thoại bắt buộc đổi mật khẩu ở lần đăng nhập đầu tiên cho tài khoản Ban tổ chức và Giám khảo do Admin tạo.

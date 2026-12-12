@@ -32,7 +32,7 @@ const CATEGORY_TABS: Array<{ value: CategoryFilter; label: string }> = [
   { value: 'SECURITY', label: 'Bảo mật' },
   { value: 'SYSTEM', label: 'Hệ thống' },
 ];
-const PAGE_SIZE = 8;
+const PAGE_SIZE = 15;
 
 function normalizeSearch(text: string) {
   return text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase().trim();

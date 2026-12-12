@@ -13,6 +13,7 @@ import { ParticipantContestDetailPage } from './ParticipantContestDetailPage';
 import { authService } from '../../../services/authService';
 import { API_BASE_URL } from '../../../services/apiConfig';
 import { participantStorageKey } from '../../../utils/participantStorage';
+import { DEFAULT_PAGE_SIZE, Pagination, paginateItems } from '../../../components/Pagination';
 
 export interface EntryDetail {
   id: string;
@@ -143,6 +144,7 @@ export function MyEntriesList() {
   const [isSavingEdit, setIsSavingEdit] = useState<boolean>(false);
 
   const [filterTab, setFilterTab] = useState<'Tất cả' | 'Đã duyệt' | 'Đã chấm'>('Tất cả');
+  const [page, setPage] = useState(1);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const syncCountToDashboard = (currentEntries: EntryDetail[]) => {
@@ -290,6 +292,16 @@ export function MyEntriesList() {
     if (filterTab === 'Đã chấm') return item.status === 'Đã chấm';
     return true;
   });
+
+  useEffect(() => {
+    setPage(1);
+  }, [filterTab, entries.length]);
+
+  const {
+    currentPage,
+    pageCount,
+    pageItems: pagedEntries,
+  } = paginateItems(filteredEntries, page, DEFAULT_PAGE_SIZE);
 
   if (editingEntry) {
     return (
@@ -750,7 +762,8 @@ export function MyEntriesList() {
             <p className="text-sm font-bold text-slate-700">Không có bài dự thi nào trong mục này</p>
           </div>
         ) : (
-          filteredEntries.map((entry) => (
+          <>
+            {pagedEntries.map((entry) => (
             <div
               key={entry.id}
               className="bg-white p-3.5 sm:p-4 rounded-xl border border-slate-200 shadow-xs hover:border-blue-400 hover:shadow-md transition"
@@ -812,7 +825,16 @@ export function MyEntriesList() {
                 </div>
               </div>
             </div>
-          ))
+          ))}
+            <Pagination
+              page={currentPage}
+              totalPages={pageCount}
+              totalItems={filteredEntries.length}
+              pageSize={DEFAULT_PAGE_SIZE}
+              itemLabel="bài dự thi"
+              onChange={setPage}
+            />
+          </>
         )}
       </div>
     </div>

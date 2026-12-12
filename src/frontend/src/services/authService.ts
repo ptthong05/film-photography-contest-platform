@@ -20,6 +20,7 @@ export const AUTH_TOKEN_KEY = 'filmcontest_access_token';
 export const AUTH_REFRESH_TOKEN_KEY = 'filmcontest_refresh_token';
 
 const AUTH_API_URL = (import.meta.env.VITE_API_URL ?? 'http://localhost:8081/api').replace(/\/$/, '');
+let inFlightRefresh: Promise<string | null> | null = null;
 
 /**
  * Kiểm tra mật khẩu mạnh theo yêu cầu:
@@ -64,12 +65,31 @@ function clearLegacyProfileStorage(): void {
   }
 }
 
+function clearPersistedAuthStorage(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.removeItem(AUTH_USER_KEY);
+    localStorage.removeItem(AUTH_TOKEN_KEY);
+    localStorage.removeItem(AUTH_REFRESH_TOKEN_KEY);
+    localStorage.removeItem('film_contest_active_portal');
+  } catch {
+    // Bỏ qua lỗi quyền lưu trữ
+  }
+}
+
+function getSessionStorage(): Storage | null {
+  if (typeof window === 'undefined') return null;
+  clearPersistedAuthStorage();
+  return window.sessionStorage;
+}
+
 export const authService = {
-  /** Lấy thông tin người dùng hiện tại đang đăng nhập */
+  /** Lấy thông tin người dùng hiện tại đang đăng nhập trong phiên trình duyệt hiện tại */
   getCurrentUser(): AuthUser | null {
-    if (typeof window === 'undefined') return null;
+    const storage = getSessionStorage();
+    if (!storage) return null;
     try {
-      const raw = localStorage.getItem(AUTH_USER_KEY);
+      const raw = storage.getItem(AUTH_USER_KEY);
       if (!raw) return null;
       const user = JSON.parse(raw) as AuthUser;
       if (!user.avatar && !user.avatarUrl) {
@@ -85,21 +105,89 @@ export const authService = {
     }
   },
 
-  /** Lấy access token */
+  /** Lấy access token (chỉ giữ trong sessionStorage của tab hiện tại) */
   getToken(): string | null {
-    if (typeof window === 'undefined') return null;
-    return localStorage.getItem(AUTH_TOKEN_KEY);
+    return getSessionStorage()?.getItem(AUTH_TOKEN_KEY) ?? null;
   },
 
-  /** Lưu phiên đăng nhập */
+  /** Lấy refresh token (chỉ giữ trong sessionStorage của tab hiện tại) */
+  getRefreshToken(): string | null {
+    return getSessionStorage()?.getItem(AUTH_REFRESH_TOKEN_KEY) ?? null;
+  },
+
+  /** Làm mới access token từ refresh token (tránh lỗi hết hạn 401/403 sau 24h). */
+  async refreshSession(): Promise<string | null> {
+    if (typeof window === 'undefined') return null;
+    const refreshToken = this.getRefreshToken();
+    if (!refreshToken || !refreshToken.trim()) {
+      return null;
+    }
+
+    if (inFlightRefresh) {
+      return inFlightRefresh;
+    }
+
+    inFlightRefresh = (async () => {
+      try {
+        const response = await fetch(`${AUTH_API_URL}/auth/refresh-token`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ refreshToken: refreshToken.trim() }),
+        });
+        if (!response.ok) {
+          return null;
+        }
+        const data = await response.json();
+        const newAccessToken: string | undefined = data?.accessToken;
+        if (!newAccessToken) {
+          return null;
+        }
+        const current = this.getCurrentUser();
+        const nextUser: AuthUser | null = data?.user
+          ? {
+              id: String(data.user.id || current?.id || ''),
+              fullName: data.user.name || current?.fullName || '',
+              email: data.user.email || current?.email || '',
+              phone: data.user.phone || current?.phone || '',
+              role: (data.user.role as UserRole) || current?.role || 'PARTICIPANT',
+              status: data.user.status || current?.status || 'ACTIVE',
+              avatar: current?.avatar ?? null,
+              avatarUrl: current?.avatarUrl ?? null,
+              mustChangePassword: Boolean(data.user.mustChangePassword),
+            }
+          : current;
+
+        if (nextUser) {
+          this.saveSession(nextUser, newAccessToken, data?.refreshToken || refreshToken);
+        } else {
+          const storage = getSessionStorage();
+          storage?.setItem(AUTH_TOKEN_KEY, newAccessToken);
+          if (data?.refreshToken) {
+            storage?.setItem(AUTH_REFRESH_TOKEN_KEY, data.refreshToken);
+          }
+        }
+        return newAccessToken;
+      } catch {
+        return null;
+      } finally {
+        inFlightRefresh = null;
+      }
+    })();
+
+    return inFlightRefresh;
+  },
+
+  /** Lưu phiên đăng nhập tạm thời theo phiên tab (tắt trình duyệt/tab sẽ tự xoá, không lưu lâu dài) */
   saveSession(user: AuthUser, accessToken?: string, refreshToken?: string): void {
-    if (typeof window === 'undefined') return;
+    const storage = getSessionStorage();
+    if (!storage) return;
     try {
       clearLegacyParticipantStorage();
       clearLegacyProfileStorage();
-      localStorage.setItem(AUTH_USER_KEY, JSON.stringify(user));
-      if (accessToken) localStorage.setItem(AUTH_TOKEN_KEY, accessToken);
-      if (refreshToken) localStorage.setItem(AUTH_REFRESH_TOKEN_KEY, refreshToken);
+      clearPersistedAuthStorage();
+      storage.setItem(AUTH_USER_KEY, JSON.stringify(user));
+      if (accessToken) storage.setItem(AUTH_TOKEN_KEY, accessToken);
+      if (refreshToken) storage.setItem(AUTH_REFRESH_TOKEN_KEY, refreshToken);
       localStorage.removeItem(participantStorageKey('participant_total_entries_count'));
       window.dispatchEvent(new CustomEvent('authChanged', { detail: user }));
     } catch (e) {
@@ -113,10 +201,11 @@ export const authService = {
     try {
       clearLegacyParticipantStorage();
       clearLegacyProfileStorage();
-      localStorage.removeItem(AUTH_USER_KEY);
-      localStorage.removeItem(AUTH_TOKEN_KEY);
-      localStorage.removeItem(AUTH_REFRESH_TOKEN_KEY);
-      localStorage.removeItem('film_contest_active_portal');
+      clearPersistedAuthStorage();
+      window.sessionStorage.removeItem(AUTH_USER_KEY);
+      window.sessionStorage.removeItem(AUTH_TOKEN_KEY);
+      window.sessionStorage.removeItem(AUTH_REFRESH_TOKEN_KEY);
+      window.sessionStorage.removeItem('film_contest_active_portal');
       window.dispatchEvent(new CustomEvent('authChanged', { detail: null }));
     } catch (e) {
       console.error('Lỗi khi đăng xuất:', e);
@@ -234,7 +323,7 @@ export const authService = {
     // 1. Thử gửi đến Backend CSDL
     try {
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 2000);
+      const timeoutId = setTimeout(() => controller.abort(), 8000);
 
       const response = await fetch(`${AUTH_API_URL}/auth/login`, {
         method: 'POST',

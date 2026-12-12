@@ -3,15 +3,15 @@ import type { Portal } from '../../../../types/portal';
 import { Navbar } from '../Navbar';
 import { Footer } from '../Footer';
 import {
+  DEFAULT_PRIVACY_PAGE_CONFIG,
+  useSystemConfig,
+} from '../../../../services/systemConfigService';
+import {
   Shield,
   ChevronRight,
   Lock,
-  Eye,
-  Database,
-  UserCheck,
   Clock,
   Printer,
-  FileCheck2,
   Mail,
 } from 'lucide-react';
 
@@ -21,62 +21,12 @@ interface PrivacyPageProps {
   onOpenAuth: (mode: 'LOGIN' | 'REGISTER') => void;
 }
 
-// Dữ liệu mẫu cấu trúc để Admin có thể cấu hình động từ CMS
-export const PRIVACY_PAGE_CONTENT = {
-  title: 'Chính sách bảo mật thông tin',
-  lastUpdated: '15/10/2025',
-  version: '2.0.4',
-  description:
-    'FilmContest cam kết tôn trọng và bảo vệ tối đa quyền riêng tư cùng thông tin cá nhân của các nhiếp ảnh gia và khách truy cập. Chính sách này giải thích cách chúng tôi thu thập, sử dụng và bảo mật dữ liệu của bạn.',
-  sections: [
-    {
-      id: 'thu-thap-du-lieu',
-      title: '1. Thông tin chúng tôi thu thập',
-      content:
-        'Chúng tôi thu thập các thông tin bạn cung cấp trực tiếp khi đăng ký tài khoản (Họ tên, Email, Số điện thoại, Địa chỉ nhận giải thưởng) và thông tin tác phẩm nộp dự thi (Tên tác phẩm, cuộn film sử dụng, dòng máy ảnh, thông số chụp và câu chuyện đi kèm). Hệ thống cũng ghi nhận thông số kỹ thuật như địa chỉ IP, trình duyệt và nhật ký hoạt động nhằm mục đích phòng chống gian lận bình chọn.',
-    },
-    {
-      id: 'muc-dich-su-dung',
-      title: '2. Mục đích xử lý thông tin',
-      content:
-        'Thông tin thu thập được dùng cho các mục đích: (a) Quản lý tài khoản và định danh thí sinh; (b) Tổ chức chấm giải, công bố kết quả và trao giải thưởng; (c) Liên hệ hỗ trợ kỹ thuật và giải đáp thắc mắc; (d) Gửi thông báo về các cuộc thi mới hoặc sự kiện cộng đồng (bạn có thể hủy đăng ký bất cứ lúc nào).',
-    },
-    {
-      id: 'bao-ve-anh-va-exif',
-      title: '3. Bảo mật tác phẩm ảnh & Dữ liệu Exif',
-      content:
-        'Tất cả file ảnh scan phim gốc được lưu trữ trên hạ tầng điện toán đám mây bảo mật có mã hóa. Chúng tôi không chia sẻ file ảnh gốc độ phân giải in ấn cho bất kỳ bên thứ ba thương mại nào nếu không có sự đồng thuận bằng văn bản của tác giả. Dữ liệu metadata (film stock, máy ảnh) được công khai nhằm mục đích học hỏi trong cộng đồng analog.',
-    },
-    {
-      id: 'chia-se-ben-thu-ba',
-      title: '4. Chia sẻ thông tin với bên thứ ba',
-      content:
-        'FilmContest tuyệt đối không bán hoặc trao đổi dữ liệu cá nhân của người dùng cho bên tiếp thị thứ ba. Chúng tôi chỉ chia sẻ thông tin hạn chế cho các đơn vị vận chuyển (để gửi tặng phẩm/giải thưởng) hoặc khi có yêu cầu hợp pháp từ cơ quan thực thi pháp luật.',
-    },
-    {
-      id: 'an-ninh-du-lieu',
-      title: '5. An toàn và An ninh dữ liệu',
-      content:
-        'Toàn bộ kết nối giữa trình duyệt của bạn và hệ thống được mã hóa bằng giao thức SSL/TLS chuẩn ngân hàng. Mật khẩu người dùng được băm (hash) bằng thuật toán an toàn một chiều và đội ngũ kỹ thuật thường xuyên quét lỗ hổng bảo mật.',
-    },
-    {
-      id: 'quyen-nguoi-dung',
-      title: '6. Quyền của người dùng đối với dữ liệu',
-      content:
-        'Bạn có quyền truy cập, chỉnh sửa hoặc yêu cầu xóa vĩnh viễn tài khoản và thông tin cá nhân của mình bất kỳ lúc nào thông qua trang Cài đặt tài khoản hoặc gửi yêu cầu tới ban quản trị qua email privacy@filmcontest.vn.',
-    },
-    {
-      id: 'cookie-va-tracking',
-      title: '7. Chính sách Cookie',
-      content:
-        'Chúng tôi sử dụng cookie cơ bản để duy trì phiên đăng nhập và ghi nhớ tùy chọn giao diện (như câu hỏi FAQ đã xem, chủ đề giao diện). Bạn có thể cấu hình trình duyệt để từ chối cookie, tuy nhiên một số tính năng có thể hoạt động không tối ưu.',
-    },
-  ],
-};
+export const PRIVACY_PAGE_CONTENT = DEFAULT_PRIVACY_PAGE_CONFIG;
 
 export function PrivacyPage({ onGoHome, onSelectPortal, onOpenAuth }: PrivacyPageProps) {
-  const content = PRIVACY_PAGE_CONTENT;
-  const [activeSection, setActiveSection] = useState<string>(content.sections[0].id);
+  const systemConfig = useSystemConfig();
+  const content = systemConfig.privacyPage;
+  const [activeSection, setActiveSection] = useState<string>(content.sections[0]?.id ?? '');
 
   // Scroll spy: tự động cập nhật activeSection khi cuộn trang
   useEffect(() => {
@@ -199,11 +149,11 @@ export function PrivacyPage({ onGoHome, onSelectPortal, onOpenAuth }: PrivacyPag
                 </p>
                 <div className="pt-1">
                   <a
-                    href="mailto:privacy@filmcontest.vn"
+                    href={`mailto:${content.dpoEmail}`}
                     className="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold transition-colors w-full justify-center text-xs"
                   >
                     <Mail className="w-3.5 h-3.5" />
-                    <span>Gửi thư tới DPO</span>
+                    <span>Gửi thư tới {content.dpoEmail}</span>
                   </a>
                 </div>
               </div>

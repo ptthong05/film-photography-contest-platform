@@ -66,4 +66,16 @@ public class SubmissionController {
             @PathVariable String id, @Valid @RequestBody SubmissionStatusRequest q) {
         return service.review(id, q);
     }
+
+    @GetMapping("/{id}/ai-analysis")
+    public ResponseEntity<AiAnalysisResultResponse> getAiAnalysis(@PathVariable String id) {
+        return service.getAiAnalysis(id)
+                .map(ResponseEntity::ok)
+                .orElseGet(() -> ResponseEntity.noContent().build());
+    }
+
+    @PostMapping("/{id}/ai-analysis")
+    public AiAnalysisResultResponse retryAiAnalysis(@PathVariable String id) {
+        return service.retryAiAnalysis(id);
+    }
 }

@@ -4,20 +4,18 @@ import {
   Sparkles,
   Newspaper,
   Calendar,
-  Eye,
   Trash2,
   Edit3,
   CheckCircle2,
-  ExternalLink,
   Plus,
   ArrowLeft,
   Image as ImageIcon,
   Send,
-  BookOpen,
-  Tag,
   Clock,
-  UserCheck,
-  AlertCircle
+  Flame,
+  Upload,
+  FileText,
+  AlertCircle,
 } from 'lucide-react';
 import type { JudgeProfile } from '../../../types/judge';
 import {
@@ -29,9 +27,11 @@ import {
 import {
   articleService,
   mapApiArticleToUi,
+  resolveArticleAssetUrl,
   stableNumericAuthorId,
 } from '../../../services/articleService';
 import { authService } from '../../../services/authService';
+import { DEFAULT_PAGE_SIZE, Pagination, paginateItems } from '../../../components/Pagination';
 
 interface JudgeArticlesViewProps {
   profile: JudgeProfile | null;
@@ -59,17 +59,22 @@ const SAMPLE_COVERS = [
 
 const CATEGORIES = [
   'Góc nhìn giám khảo',
-  'Kỹ thuật & Thông số',
-  'Film Stock & Đánh giá',
-  'Cơ bản nhập môn',
-  'Phòng tối & Scan',
-  'Cảm hứng & Triết lý',
+  'Cơ bản',
+  'Kỹ thuật',
+  'Film Stock',
+  'Hậu kỳ & Scan',
+  'Phòng tối',
+  'Thiết bị',
+  'Cảm hứng',
 ];
 
-export function JudgeArticlesView({ profile, onViewArticleDetail }: JudgeArticlesViewProps) {
+export function JudgeArticlesView({ profile }: JudgeArticlesViewProps) {
   const [articles, setArticles] = useState<ArticleItem[]>([]);
+  const [spotlightArticle, setSpotlightArticle] = useState<ArticleItem | null>(null);
+  const [page, setPage] = useState(1);
   const [isComposing, setIsComposing] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   // Form states
   const [title, setTitle] = useState('');
@@ -79,6 +84,9 @@ export function JudgeArticlesView({ profile, onViewArticleDetail }: JudgeArticle
   const [imageUrl, setImageUrl] = useState(SAMPLE_COVERS[0].url);
   const [readTime, setReadTime] = useState('5 phút đọc');
   const [tagsInput, setTagsInput] = useState('Góc nhìn giám khảo, Nhiếp ảnh phim, Kinh nghiệm');
+  const [isUploadingCover, setIsUploadingCover] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const loadArticles = React.useCallback(async () => {
@@ -88,24 +96,22 @@ export function JudgeArticlesView({ profile, onViewArticleDetail }: JudgeArticle
     const judgeAvatar = profile?.avatarUrl || authUser?.avatarUrl || undefined;
 
     try {
-      const [byAuthor, published] = await Promise.all([
-        articleService.getArticlesByAuthor(numericAuthorId).catch(() => []),
+      const [mine, published] = await Promise.all([
+        articleService.getMyArticles().catch(() => articleService.getArticlesByAuthor(numericAuthorId).catch(() => [])),
         articleService.getPublishedArticles().catch(() => []),
       ]);
-      const combinedMap = new Map<number, ArticleItem>();
-      for (const item of [...byAuthor, ...published]) {
-        if (!combinedMap.has(item.id)) {
-          combinedMap.set(item.id, mapApiArticleToUi(item, `${judgeName} (Giám khảo)`, judgeAvatar));
-        }
-      }
-      if (combinedMap.size > 0) {
-        setArticles(Array.from(combinedMap.values()));
-        return;
-      }
+      const mappedPublished = published.map((item) => mapApiArticleToUi(item));
+      setSpotlightArticle(mappedPublished[0] ?? null);
+      setArticles(
+        mine.map((item) => mapApiArticleToUi(item, judgeName, judgeAvatar)),
+      );
+      return;
     } catch {
       // Fallback sang dữ liệu cục bộ nếu chưa có backend
     }
-    setArticles(getCustomArticles());
+    const local = getCustomArticles();
+    setSpotlightArticle(local[0] ?? null);
+    setArticles(local);
   }, [profile?.avatarUrl, profile?.fullName]);
 
   useEffect(() => {
@@ -135,119 +141,158 @@ export function JudgeArticlesView({ profile, onViewArticleDetail }: JudgeArticle
     setImageUrl(SAMPLE_COVERS[0].url);
     setReadTime('5 phút đọc');
     setTagsInput('Góc nhìn giám khảo, Nhiếp ảnh phim, Kinh nghiệm');
+    setFormError(null);
     setIsComposing(true);
   };
 
   const handleStartEdit = (article: ArticleItem) => {
     setEditingId(article.id);
     setTitle(article.title);
-    setCategory(article.category);
+    setCategory(CATEGORIES.includes(article.category) ? article.category : CATEGORIES[0]);
     setExcerpt(article.excerpt);
     setContent(
       article.contentHtml
-        ? article.contentHtml.replace(/<p>/g, '').replace(/<\/p>/g, '\n\n').trim()
+        ? article.contentHtml
+            .replace(/<div[^>]*>/gi, '')
+            .replace(/<\/div>/gi, '')
+            .replace(/<h2[^>]*>(.*?)<\/h2>/gi, '# $1\n\n')
+            .replace(/<h3[^>]*>(.*?)<\/h3>/gi, '## $1\n\n')
+            .replace(/<p[^>]*>/gi, '')
+            .replace(/<\/p>/gi, '\n\n')
+            .replace(/\n{3,}/g, '\n\n')
+            .trim()
         : article.excerpt
     );
     setImageUrl(article.image);
     setReadTime(article.readTime || '5 phút đọc');
     setTagsInput((article.tags || []).join(', '));
+    setFormError(null);
     setIsComposing(true);
   };
 
-  const handleDelete = async (id: string, articleTitle: string) => {
-    if (!window.confirm(`Bạn có chắc chắn muốn xóa bài viết "${articleTitle}" khỏi hệ thống và mục Tin tức trang chủ?`)) {
-      return;
-    }
+  const handleDelete = async (id: string) => {
     const numericId = Number(id);
     if (!Number.isNaN(numericId) && Number.isInteger(numericId) && numericId > 0) {
       try {
         await articleService.deleteArticle(numericId);
+        setConfirmDeleteId(null);
         window.dispatchEvent(new Event('filmcontest:articles-updated'));
+        window.dispatchEvent(new Event('storage'));
         await loadArticles();
         showToast('Đã xóa bài viết khỏi CSDL thành công.');
         return;
       } catch (err) {
-        showToast(err instanceof Error ? err.message : 'Không thể xóa bài viết trên máy chủ.');
+        setFormError(err instanceof Error ? err.message : 'Không thể xóa bài viết trên máy chủ.');
         return;
       }
     }
     deleteCustomArticle(id);
+    setConfirmDeleteId(null);
+    await loadArticles();
     showToast('Đã xóa bài viết thành công.');
   };
 
-  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onload = (event) => {
-        if (event.target?.result) {
-          setImageUrl(event.target.result as string);
-        }
-      };
-      reader.readAsDataURL(file);
+  const handlePublishDraft = async (id: string) => {
+    const numericId = Number(id);
+    if (Number.isNaN(numericId) || !Number.isInteger(numericId)) return;
+    try {
+      await articleService.publishArticle(numericId);
+      window.dispatchEvent(new Event('filmcontest:articles-updated'));
+      window.dispatchEvent(new Event('storage'));
+      await loadArticles();
+      showToast('Bài viết đã xuất bản và đưa lên vị trí Tâm điểm mục Tin tức Trang chủ!');
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Không thể xuất bản bài viết.');
     }
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 5 * 1024 * 1024) {
+      setFormError('Ảnh bìa bài viết tối đa 5 MB.');
+      return;
+    }
+    setFormError(null);
+    setIsUploadingCover(true);
+    try {
+      const uploaded = await articleService.uploadCover(file);
+      setImageUrl(uploaded.url);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Không tải được ảnh bìa lên máy chủ.';
+      setFormError(msg);
+    } finally {
+      setIsUploadingCover(false);
+    }
+  };
+
+  const submitArticle = async (targetStatus: 'PUBLISHED' | 'DRAFT') => {
     if (!title.trim()) {
-      alert('Vui lòng nhập tiêu đề bài viết!');
+      setFormError('Vui lòng nhập tiêu đề bài viết!');
       return;
     }
     if (!excerpt.trim()) {
-      alert('Vui lòng nhập tóm tắt ngắn cho bài viết!');
+      setFormError('Vui lòng nhập tóm tắt ngắn cho bài viết!');
       return;
     }
     if (!content.trim()) {
-      alert('Vui lòng nhập nội dung bài viết!');
+      setFormError('Vui lòng nhập nội dung bài viết!');
       return;
     }
+    setFormError(null);
 
     const authUser = authService.getCurrentUser();
     const numericAuthorId = stableNumericAuthorId(authUser?.id);
     const judgeName = profile?.fullName || authUser?.fullName || 'Giám khảo';
-    const judgeAvatar =
-      profile?.avatarUrl ||
-      'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80';
+    const judgeAvatar = profile?.avatarUrl || authUser?.avatarUrl || undefined;
 
-    // Bảng articles giới hạn cover_image 500 ký tự nên tránh gửi data:image base64 quá dài lên API
     const safeCoverImage =
       imageUrl && imageUrl.length <= 500 && !imageUrl.startsWith('data:')
         ? imageUrl
         : SAMPLE_COVERS[0].url;
 
     const existingNumericId = editingId ? Number(editingId) : NaN;
+    setIsSaving(true);
     try {
+      const payload = {
+        title: title.trim(),
+        summary: excerpt.trim(),
+        content: content.trim(),
+        coverImage: safeCoverImage,
+        category,
+        readTime: readTime.trim() || '5 phút đọc',
+        tags: tagsInput.trim(),
+        authorId: numericAuthorId,
+        authorName: judgeName,
+        authorAvatar: judgeAvatar && judgeAvatar.length <= 500 ? judgeAvatar : undefined,
+        status: targetStatus,
+      };
       if (editingId && !Number.isNaN(existingNumericId) && Number.isInteger(existingNumericId)) {
-        await articleService.updateArticle(existingNumericId, {
-          title: title.trim(),
-          summary: excerpt.trim(),
-          content: content.trim(),
-          coverImage: safeCoverImage,
-          authorId: numericAuthorId,
-          status: 'PUBLISHED',
-        });
+        await articleService.updateArticle(existingNumericId, payload);
       } else {
-        await articleService.createArticle({
-          title: title.trim(),
-          summary: excerpt.trim(),
-          content: content.trim(),
-          coverImage: safeCoverImage,
-          authorId: numericAuthorId,
-          status: 'PUBLISHED',
-        });
+        await articleService.createArticle(payload);
       }
       window.dispatchEvent(new Event('filmcontest:articles-updated'));
+      window.dispatchEvent(new Event('storage'));
       await loadArticles();
       setIsComposing(false);
       showToast(
-        editingId
-          ? 'Đã cập nhật bài viết lên CSDL thành công!'
-          : 'Bài viết đã được lưu CSDL & xuất bản ra Trang chủ!',
+        targetStatus === 'DRAFT'
+          ? 'Đã lưu bản nháp bài viết.'
+          : editingId
+          ? 'Đã cập nhật bài viết trên Trang chủ thành công!'
+          : 'Bài viết mới đã được xuất bản và đưa lên vị trí Tâm điểm mục Tin tức Trang chủ!',
       );
       return;
-    } catch {
-      // Fallback lưu cục bộ nếu backend tạm thời không kết nối được
+    } catch (err) {
+      const message = err instanceof Error ? err.message : '';
+      const isNetworkDown = /Failed to fetch|NetworkError|Load failed/i.test(message);
+      if (!isNetworkDown) {
+        setFormError(message || 'Không lưu được bài viết. Vui lòng thử lại.');
+        return;
+      }
+    } finally {
+      setIsSaving(false);
     }
 
     // Tạo HTML từ content (fallback cục bộ)
@@ -274,6 +319,10 @@ export function JudgeArticlesView({ profile, onViewArticleDetail }: JudgeArticle
     const dateStr = new Date().toLocaleDateString('vi-VN');
     const articleId = editingId || `art-judge-${Date.now()}`;
 
+    const judgeAvatarForFallback =
+      judgeAvatar ||
+      'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80';
+
     const newArticle: ArticleItem = {
       id: articleId,
       title: title.trim(),
@@ -285,8 +334,8 @@ export function JudgeArticlesView({ profile, onViewArticleDetail }: JudgeArticle
       likes: editingId ? (articles.find((a) => a.id === editingId)?.likes ?? 18) : 1,
       excerpt: excerpt.trim(),
       author: {
-        name: `${judgeName} (Giám khảo)`,
-        avatar: judgeAvatar,
+        name: judgeName,
+        avatar: judgeAvatarForFallback,
         role: 'Hội đồng Giám khảo FilmContest',
       },
       tags: tags.length > 0 ? tags : ['Góc nhìn giám khảo', 'Nhiếp ảnh phim'],
@@ -296,6 +345,7 @@ export function JudgeArticlesView({ profile, onViewArticleDetail }: JudgeArticle
         { id: 'loi-khuyen-giam-khao', title: '3. Lời khuyên dành cho các thí sinh', level: 2 },
       ],
       contentHtml: paragraphs,
+      status: targetStatus,
     };
 
     saveCustomArticle(newArticle);
@@ -305,6 +355,11 @@ export function JudgeArticlesView({ profile, onViewArticleDetail }: JudgeArticle
         ? 'Đã cập nhật bài viết thành công!'
         : 'Bài viết đã được xuất bản trực tiếp lên mục Tin tức & Bài viết nổi bật của Trang chủ!'
     );
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    void submitArticle('PUBLISHED');
   };
 
   return (
@@ -348,10 +403,39 @@ export function JudgeArticlesView({ profile, onViewArticleDetail }: JudgeArticle
         )}
       </div>
 
+      {/* Spotlight Status Banner on Home News */}
+      {spotlightArticle && !isComposing && (
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-2xl border border-rose-200 bg-gradient-to-r from-rose-50 via-amber-50/70 to-white px-5 py-4 shadow-xs">
+          <div className="flex items-start gap-3 min-w-0">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-rose-500 text-white shadow-xs">
+              <Flame className="w-5 h-5" />
+            </span>
+            <div className="min-w-0">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-rose-600">
+                Bài viết tâm điểm hiện tại trên Trang chủ (Tin tức)
+              </p>
+              <p className="text-sm font-bold text-slate-900 truncate">
+                {spotlightArticle.title}
+              </p>
+              <p className="text-xs text-slate-500">
+                Tác giả: <span className="font-semibold text-slate-700">{spotlightArticle.author.name}</span> • {spotlightArticle.date} — Bài mới xuất bản sẽ tự động lên làm Tâm điểm.
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {formError && !isComposing && (
+        <div className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-700">
+          <AlertCircle className="w-4 h-4 shrink-0" />
+          <span>{formError}</span>
+        </div>
+      )}
+
       {/* Mode: Compose or Edit */}
       {isComposing ? (
         <form onSubmit={handleSubmit} className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-7 shadow-sm space-y-6">
-          <div className="flex items-center justify-between border-b border-slate-200 pb-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 pb-4">
             <div className="flex items-center gap-3">
               <button
                 type="button"
@@ -366,27 +450,44 @@ export function JudgeArticlesView({ profile, onViewArticleDetail }: JudgeArticle
                   {editingId ? 'Chỉnh sửa bài viết' : 'Soạn thảo bài viết mới'}
                 </h2>
                 <p className="text-xs text-slate-500">
-                  Điền nội dung chuyên môn và nhấn xuất bản để đưa lên trang chủ
+                  Điền nội dung chuyên môn và nhấn xuất bản — bài mới nhất sẽ tự động lên làm Bài viết tâm điểm tại mục Tin tức
                 </p>
               </div>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
+                disabled={isSaving}
                 onClick={() => setIsComposing(false)}
-                className="px-4 py-2 border border-slate-200 text-slate-600 hover:bg-slate-50 font-bold text-xs rounded-xl transition cursor-pointer"
+                className="px-4 py-2 border border-slate-200 text-slate-600 hover:bg-slate-50 font-bold text-xs rounded-xl transition cursor-pointer disabled:opacity-50"
               >
                 Hủy bỏ
               </button>
               <button
-                type="submit"
-                className="inline-flex items-center gap-1.5 px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl shadow-xs transition active:scale-95 cursor-pointer"
+                type="button"
+                disabled={isSaving || isUploadingCover}
+                onClick={() => void submitArticle('DRAFT')}
+                className="inline-flex items-center gap-1.5 px-4 py-2 border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-bold text-xs rounded-xl transition cursor-pointer disabled:opacity-50"
               >
-                <Send className="w-4 h-4" /> Xuất bản lên Trang chủ
+                <FileText className="w-4 h-4" /> Lưu bản nháp
+              </button>
+              <button
+                type="submit"
+                disabled={isSaving || isUploadingCover}
+                className="inline-flex items-center gap-1.5 px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl shadow-xs transition active:scale-95 cursor-pointer disabled:opacity-50"
+              >
+                <Send className="w-4 h-4" /> {isSaving ? 'Đang xuất bản...' : 'Xuất bản lên Trang chủ'}
               </button>
             </div>
           </div>
+
+          {formError && (
+            <div className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-700">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>{formError}</span>
+            </div>
+          )}
 
           {/* Form fields */}
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -493,7 +594,16 @@ export function JudgeArticlesView({ profile, onViewArticleDetail }: JudgeArticle
               <div className="space-y-2">
                 <label className="block text-xs font-bold text-slate-700">Ảnh bìa bài viết</label>
                 <div className="aspect-16/10 rounded-xl overflow-hidden border border-slate-300 bg-slate-200 relative group">
-                  <img src={imageUrl} alt="Preview" className="w-full h-full object-cover" />
+                  <img
+                    src={resolveArticleAssetUrl(imageUrl) || imageUrl}
+                    alt="Preview"
+                    className="w-full h-full object-cover"
+                  />
+                  {isUploadingCover && (
+                    <div className="absolute inset-0 bg-slate-900/60 flex items-center justify-center text-white text-xs font-bold">
+                      Đang tải ảnh lên máy chủ...
+                    </div>
+                  )}
                 </div>
 
                 <div className="space-y-1.5 pt-1">
@@ -517,16 +627,21 @@ export function JudgeArticlesView({ profile, onViewArticleDetail }: JudgeArticle
                   </div>
                 </div>
 
-                <div className="pt-2">
-                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                    Hoặc tải ảnh từ máy tính:
+                <div className="pt-2 space-y-1.5">
+                  <label className="block text-[11px] font-semibold text-slate-600">
+                    Hoặc tải ảnh từ máy tính (PNG/JPG/WebP, tối đa 5MB):
                   </label>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    onChange={handleImageUpload}
-                    className="block w-full text-xs text-slate-500 file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100 cursor-pointer"
-                  />
+                  <label className="flex items-center justify-center gap-2 rounded-xl border border-dashed border-blue-300 bg-white px-3 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-50 transition cursor-pointer">
+                    <Upload className="w-4 h-4" />
+                    <span>{isUploadingCover ? 'Đang tải ảnh...' : 'Chọn tệp ảnh bìa'}</span>
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      disabled={isUploadingCover}
+                      onChange={handleImageUpload}
+                      className="hidden"
+                    />
+                  </label>
                 </div>
               </div>
 
@@ -577,69 +692,133 @@ export function JudgeArticlesView({ profile, onViewArticleDetail }: JudgeArticle
               </button>
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-              {articles.map((art) => (
-                <div
-                  key={art.id}
-                  className="rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-xs hover:shadow-md transition flex flex-col group"
-                >
-                  <div className="relative aspect-16/10 bg-slate-100 overflow-hidden">
-                    <img
-                      src={art.image}
-                      alt={art.title}
-                      className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
+            <div className="space-y-6">
+              {(() => {
+                const {
+                  currentPage,
+                  pageCount,
+                  pageItems: pagedArticles,
+                } = paginateItems(articles, page, DEFAULT_PAGE_SIZE);
+                return (
+                  <>
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+                      {pagedArticles.map((art) => {
+                        const isDraft = art.status === 'DRAFT';
+                        const isSpotlight = !isDraft && spotlightArticle?.id === art.id;
+                        return (
+                          <div
+                            key={art.id}
+                            className="rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-xs hover:shadow-md transition flex flex-col group"
+                          >
+                            <div className="relative aspect-16/10 bg-slate-100 overflow-hidden">
+                              <img
+                                src={art.image}
+                                alt={art.title}
+                                className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
+                              />
+                              <span className="absolute top-3 left-3 px-2.5 py-1 rounded-full text-[11px] font-bold bg-blue-600/90 text-white backdrop-blur-xs shadow-xs">
+                                {art.category}
+                              </span>
+                              {isDraft ? (
+                                <span className="absolute top-3 right-3 px-2.5 py-0.5 rounded-md text-[10px] font-bold bg-amber-500 text-white shadow-xs">
+                                  Bản nháp
+                                </span>
+                              ) : isSpotlight ? (
+                                <span className="absolute top-3 right-3 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[10px] font-bold bg-rose-600 text-white shadow-xs">
+                                  <Flame className="w-3 h-3" /> Đang là Tâm điểm
+                                </span>
+                              ) : (
+                                <span className="absolute top-3 right-3 px-2.5 py-0.5 rounded-md text-[10px] font-bold bg-emerald-600 text-white shadow-xs">
+                                  ● Đã lên Tin tức
+                                </span>
+                              )}
+                            </div>
+
+                            <div className="p-4.5 flex-1 flex flex-col justify-between space-y-3">
+                              <div className="space-y-1.5">
+                                <div className="flex items-center gap-2 text-xs text-slate-400 font-medium">
+                                  <Calendar className="w-3.5 h-3.5" />
+                                  <span>{art.date}</span>
+                                  <span>•</span>
+                                  <Clock className="w-3.5 h-3.5" />
+                                  <span>{art.readTime}</span>
+                                </div>
+                                <h3 className="font-bold text-slate-900 text-base leading-snug line-clamp-2 min-w-0 break-words [overflow-wrap:anywhere] [word-break:break-word]">
+                                  {art.title}
+                                </h3>
+                                <p className="text-xs text-slate-600 line-clamp-2 leading-relaxed min-w-0 break-words [overflow-wrap:anywhere] [word-break:break-word]">
+                                  {art.excerpt}
+                                </p>
+                              </div>
+
+                              <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleStartEdit(art)}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition cursor-pointer"
+                                  >
+                                    <Edit3 className="w-3.5 h-3.5" /> Sửa
+                                  </button>
+                                  {isDraft && (
+                                    <button
+                                      type="button"
+                                      onClick={() => void handlePublishDraft(art.id)}
+                                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition cursor-pointer"
+                                    >
+                                      <Send className="w-3.5 h-3.5" /> Xuất bản
+                                    </button>
+                                  )}
+                                  {confirmDeleteId === art.id ? (
+                                    <div className="inline-flex items-center gap-1">
+                                      <button
+                                        type="button"
+                                        onClick={() => void handleDelete(art.id)}
+                                        className="px-2 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-bold hover:bg-rose-700 cursor-pointer"
+                                      >
+                                        Xác nhận xoá
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => setConfirmDeleteId(null)}
+                                        className="px-2 py-1 rounded-lg bg-slate-100 text-slate-600 text-[11px] font-semibold hover:bg-slate-200 cursor-pointer"
+                                      >
+                                        Huỷ
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() => setConfirmDeleteId(art.id)}
+                                      className="inline-flex items-center gap-1 p-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-semibold transition cursor-pointer"
+                                      title="Xóa bài viết"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  )}
+                                </div>
+
+                                <span className="text-[11px] font-bold text-blue-600 flex items-center gap-1">
+                                  {isDraft ? 'Chưa công khai' : isSpotlight ? 'Vị trí #1 Tâm điểm' : 'Hiển thị tại Tin tức'}
+                                  {!isDraft && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />}
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                    <Pagination
+                      page={currentPage}
+                      totalPages={pageCount}
+                      totalItems={articles.length}
+                      pageSize={DEFAULT_PAGE_SIZE}
+                      itemLabel="bài viết"
+                      onChange={setPage}
                     />
-                    <span className="absolute top-3 left-3 px-2.5 py-1 rounded-full text-[11px] font-bold bg-blue-600/90 text-white backdrop-blur-xs shadow-xs">
-                      {art.category}
-                    </span>
-                    <span className="absolute top-3 right-3 px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-600 text-white shadow-xs">
-                      ● Đã lên trang chủ
-                    </span>
-                  </div>
-
-                  <div className="p-4.5 flex-1 flex flex-col justify-between space-y-3">
-                    <div className="space-y-1.5">
-                      <div className="flex items-center gap-2 text-xs text-slate-400 font-medium">
-                        <Calendar className="w-3.5 h-3.5" />
-                        <span>{art.date}</span>
-                        <span>•</span>
-                        <Clock className="w-3.5 h-3.5" />
-                        <span>{art.readTime}</span>
-                      </div>
-                      <h3 className="font-bold text-slate-900 text-base leading-snug line-clamp-2 min-w-0 break-words [overflow-wrap:anywhere] [word-break:break-word]">
-                        {art.title}
-                      </h3>
-                      <p className="text-xs text-slate-600 line-clamp-2 leading-relaxed min-w-0 break-words [overflow-wrap:anywhere] [word-break:break-word]">
-                        {art.excerpt}
-                      </p>
-                    </div>
-
-                    <div className="pt-3 border-t border-slate-100 flex items-center justify-between">
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => handleStartEdit(art)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition cursor-pointer"
-                        >
-                          <Edit3 className="w-3.5 h-3.5" /> Sửa
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDelete(art.id, art.title)}
-                          className="inline-flex items-center gap-1 p-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-semibold transition cursor-pointer"
-                          title="Xóa bài viết"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-
-                      <span className="text-[11px] font-bold text-blue-600 flex items-center gap-1">
-                        Hiển thị tại Home & Tin tức <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              ))}
+                  </>
+                );
+              })()}
             </div>
           )}
         </div>

@@ -75,7 +75,7 @@ public class AuthService {
         user.setEmail(cleanEmail);
         user.setPhone(cleanPhone);
         user.setPassword(passwordEncoder.encode(request.password()));
-        user.setRole(request.role() != null ? request.role() : Role.PARTICIPANT);
+        user.setRole(Role.PARTICIPANT);
         user.setStatus("ACTIVE");
 
         User savedUser = userRepository.save(user);

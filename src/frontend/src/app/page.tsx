@@ -6,7 +6,6 @@ import ContestsPage from './home/components/contests/page';
 import { ContestDetailPage } from './home/components/contests/ContestDetailPage';
 import { PhotoDetailPage } from './home/components/photosHighlight/PhotoDetailPage';
 import { WinningPhotosPage } from './home/components/photosHighlight/WinningPhotosPage';
-import { AuthorProfilePage } from './home/components/authors/AuthorProfilePage';
 import { AllArticlesPage } from './home/components/articles/AllArticlesPage';
 import { ArticleDetailPage } from './home/components/articles/ArticleDetailPage';
 import { LeaderboardPage } from './home/components/leaderboard/LeaderboardPage';
@@ -16,6 +15,7 @@ import { TermsPage } from './home/components/pages/TermsPage';
 import { PrivacyPage } from './home/components/pages/PrivacyPage';
 import { ContactPage } from './home/components/pages/ContactPage';
 import { EventsPage } from './home/components/pages/EventsPage';
+import { EventDetailPage } from './home/components/pages/EventDetailPage';
 import AdminPage from './admin/page';
 import OrganizerPage from './organizer/page';
 import JudgePage from './judge/page';
@@ -30,15 +30,15 @@ import { authService } from '../services/authService';
 const PORTAL_STORAGE_KEY = 'film_contest_active_portal';
 const CONTEST_ID_STORAGE_KEY = 'film_contest_selected_contest_id';
 const PHOTO_ID_STORAGE_KEY = 'film_contest_selected_photo_id';
-const AUTHOR_NAME_STORAGE_KEY = 'film_contest_selected_author_name';
 const ARTICLE_ID_STORAGE_KEY = 'film_contest_selected_article_id';
+const EVENT_ID_STORAGE_KEY = 'film_contest_selected_event_id';
 
 function parseRoute(): {
   portal: Portal | null;
   contestId?: string;
   photoId?: string;
-  authorName?: string;
   articleId?: string;
+  eventId?: string;
 } {
   if (typeof window === 'undefined') return { portal: null };
   const rawHash = window.location.hash.replace(/^#\/?/, '').split('?')[0].replace(/\/+$/, '').trim();
@@ -77,13 +77,13 @@ function parseRoute(): {
     const id = route.replace(/^photo\//i, '');
     return { portal: 'PHOTO_DETAIL', photoId: id };
   }
-  if (lower.startsWith('author/')) {
-    const name = decodeURIComponent(route.replace(/^author\//i, ''));
-    return { portal: 'AUTHOR_PROFILE', authorName: name };
-  }
   if (lower.startsWith('article/')) {
     const id = route.replace(/^article\//i, '');
     return { portal: 'ARTICLE_DETAIL', articleId: id };
+  }
+  if (lower.startsWith('event/')) {
+    const id = route.replace(/^event\//i, '');
+    return { portal: 'EVENT_DETAIL', eventId: id };
   }
 
   return { portal: null };
@@ -93,8 +93,8 @@ function getPortalHash(
   portal: Portal,
   contestId?: string,
   photoId?: string,
-  authorName?: string,
-  articleId?: string
+  articleId?: string,
+  eventId?: string
 ): string {
   switch (portal) {
     case 'HOME':
@@ -133,10 +133,10 @@ function getPortalHash(
       return `#/contest/${contestId || 'analog-moments-2025'}`;
     case 'PHOTO_DETAIL':
       return `#/photo/${photoId || 'p1'}`;
-    case 'AUTHOR_PROFILE':
-      return `#/author/${encodeURIComponent(authorName || 'Hoàng Văn E')}`;
     case 'ARTICLE_DETAIL':
       return `#/article/${articleId || '5-meo-chup-phim'}`;
+    case 'EVENT_DETAIL':
+      return `#/event/${eventId || '1'}`;
     default:
       return '#/';
   }
@@ -149,7 +149,6 @@ function verifyPortalAccess(portal: Portal): { allowed: boolean; redirectTo: Por
     'CONTESTS',
     'CONTEST_DETAIL',
     'PHOTO_DETAIL',
-    'AUTHOR_PROFILE',
     'WINNING_PHOTOS',
     'ARTICLES',
     'ARTICLE_DETAIL',
@@ -160,6 +159,7 @@ function verifyPortalAccess(portal: Portal): { allowed: boolean; redirectTo: Por
     'PRIVACY',
     'CONTACT',
     'EVENTS',
+    'EVENT_DETAIL',
   ];
 
   if (publicPortals.includes(portal)) {
@@ -230,7 +230,8 @@ function ProjectPortal() {
   const initialRoute = parseRoute();
   const savedPortal = (() => {
     try {
-      return localStorage.getItem(PORTAL_STORAGE_KEY) as Portal | null;
+      localStorage.removeItem(PORTAL_STORAGE_KEY);
+      return sessionStorage.getItem(PORTAL_STORAGE_KEY) as Portal | null;
     } catch {
       return null;
     }
@@ -278,15 +279,6 @@ function ProjectPortal() {
     return 'p1';
   });
 
-  const [selectedAuthorName, setSelectedAuthorName] = useState<string>(() => {
-    if (initialRoute.authorName) return initialRoute.authorName;
-    try {
-      const saved = localStorage.getItem(AUTHOR_NAME_STORAGE_KEY);
-      if (saved) return saved;
-    } catch {}
-    return 'Hoàng Văn E';
-  });
-
   const [selectedArticleId, setSelectedArticleId] = useState<string>(() => {
     if (initialRoute.articleId) return initialRoute.articleId;
     try {
@@ -294,6 +286,15 @@ function ProjectPortal() {
       if (saved) return saved;
     } catch {}
     return '5-meo-chup-phim';
+  });
+
+  const [selectedEventId, setSelectedEventId] = useState<string>(() => {
+    if (initialRoute.eventId) return initialRoute.eventId;
+    try {
+      const saved = localStorage.getItem(EVENT_ID_STORAGE_KEY);
+      if (saved) return saved;
+    } catch {}
+    return '1';
   });
 
   const setActivePortal = (portal: Portal) => {
@@ -308,7 +309,7 @@ function ProjectPortal() {
 
     setActivePortalState(targetPortal);
     try {
-      localStorage.setItem(PORTAL_STORAGE_KEY, targetPortal);
+      sessionStorage.setItem(PORTAL_STORAGE_KEY, targetPortal);
     } catch (e) {
       console.error(e);
     }
@@ -316,8 +317,8 @@ function ProjectPortal() {
       targetPortal,
       selectedContestId,
       selectedPhotoId,
-      selectedAuthorName,
-      selectedArticleId
+      selectedArticleId,
+      selectedEventId
     );
     if (window.location.hash !== targetHash) {
       window.location.hash = targetHash;
@@ -340,26 +341,26 @@ function ProjectPortal() {
             targetPortal,
             selectedContestId,
             selectedPhotoId,
-            selectedAuthorName,
-            selectedArticleId
+            selectedArticleId,
+            selectedEventId
           );
         }
 
         setActivePortalState(targetPortal);
         try {
-          localStorage.setItem(PORTAL_STORAGE_KEY, targetPortal);
+          sessionStorage.setItem(PORTAL_STORAGE_KEY, targetPortal);
         } catch {}
         if (route.contestId) setSelectedContestId(route.contestId);
         if (route.photoId) setSelectedPhotoId(route.photoId);
-        if (route.authorName) setSelectedAuthorName(route.authorName);
         if (route.articleId) setSelectedArticleId(route.articleId);
+        if (route.eventId) setSelectedEventId(route.eventId);
       } else if (
         (!window.location.hash || window.location.hash === '#' || window.location.hash === '#/') &&
         (!window.location.pathname || window.location.pathname === '/')
       ) {
         setActivePortalState('HOME');
         try {
-          localStorage.setItem(PORTAL_STORAGE_KEY, 'HOME');
+          sessionStorage.setItem(PORTAL_STORAGE_KEY, 'HOME');
         } catch {}
       }
 
@@ -387,8 +388,8 @@ function ProjectPortal() {
       activePortal,
       selectedContestId,
       selectedPhotoId,
-      selectedAuthorName,
-      selectedArticleId
+      selectedArticleId,
+      selectedEventId
     );
 
     if (!currentHash || currentHash === '#' || currentHash === '#/') {
@@ -405,7 +406,7 @@ function ProjectPortal() {
       const existingQuery = currentHash.includes('?') ? currentHash.slice(currentHash.indexOf('?')) : '';
       window.history.replaceState(null, '', `${canonicalHash}${existingQuery}`);
     }
-  }, [activePortal, selectedContestId, selectedPhotoId, selectedAuthorName, selectedArticleId]);
+  }, [activePortal, selectedContestId, selectedPhotoId, selectedArticleId, selectedEventId]);
 
   const goHome = () => {
     setActivePortal('HOME');
@@ -436,7 +437,7 @@ function ProjectPortal() {
     setSelectedContestId(contestId);
     try {
       localStorage.setItem(CONTEST_ID_STORAGE_KEY, contestId);
-      localStorage.setItem(PORTAL_STORAGE_KEY, 'CONTEST_DETAIL');
+      sessionStorage.setItem(PORTAL_STORAGE_KEY, 'CONTEST_DETAIL');
     } catch {}
     setActivePortalState('CONTEST_DETAIL');
     window.location.hash = `#/contest/${contestId}`;
@@ -446,20 +447,10 @@ function ProjectPortal() {
     setSelectedPhotoId(photoId);
     try {
       localStorage.setItem(PHOTO_ID_STORAGE_KEY, photoId);
-      localStorage.setItem(PORTAL_STORAGE_KEY, 'PHOTO_DETAIL');
+      sessionStorage.setItem(PORTAL_STORAGE_KEY, 'PHOTO_DETAIL');
     } catch {}
     setActivePortalState('PHOTO_DETAIL');
     window.location.hash = `#/photo/${photoId}`;
-  };
-
-  const handleOpenAuthorProfile = (authorName: string) => {
-    setSelectedAuthorName(authorName);
-    try {
-      localStorage.setItem(AUTHOR_NAME_STORAGE_KEY, authorName);
-      localStorage.setItem(PORTAL_STORAGE_KEY, 'AUTHOR_PROFILE');
-    } catch {}
-    setActivePortalState('AUTHOR_PROFILE');
-    window.location.hash = `#/author/${encodeURIComponent(authorName)}`;
   };
 
   const handleOpenWinningPhotos = () => {
@@ -471,10 +462,20 @@ function ProjectPortal() {
     setSelectedArticleId(articleId);
     try {
       localStorage.setItem(ARTICLE_ID_STORAGE_KEY, articleId);
-      localStorage.setItem(PORTAL_STORAGE_KEY, 'ARTICLE_DETAIL');
+      sessionStorage.setItem(PORTAL_STORAGE_KEY, 'ARTICLE_DETAIL');
     } catch {}
     setActivePortalState('ARTICLE_DETAIL');
     window.location.hash = `#/article/${articleId}`;
+  };
+
+  const handleOpenEventDetail = (eventId: string) => {
+    setSelectedEventId(eventId);
+    try {
+      localStorage.setItem(EVENT_ID_STORAGE_KEY, eventId);
+      sessionStorage.setItem(PORTAL_STORAGE_KEY, 'EVENT_DETAIL');
+    } catch {}
+    setActivePortalState('EVENT_DETAIL');
+    window.location.hash = `#/event/${eventId}`;
   };
 
   const handleViewAllArticles = () => {
@@ -492,7 +493,6 @@ function ProjectPortal() {
           onOpenContestDetail={handleOpenContestDetail}
           onOpenPhotoDetail={handleOpenPhotoDetail}
           onOpenArticleDetail={handleOpenArticleDetail}
-          onOpenAuthorProfile={handleOpenAuthorProfile}
           onViewAllArticles={handleViewAllArticles}
         />
       </>
@@ -513,13 +513,12 @@ function ProjectPortal() {
             const targetPortal = check.allowed ? dashboardRole : check.redirectTo;
             setActivePortalState(targetPortal);
             try {
-              localStorage.setItem(PORTAL_STORAGE_KEY, targetPortal);
+              sessionStorage.setItem(PORTAL_STORAGE_KEY, targetPortal);
             } catch {}
             const targetHash = getPortalHash(
               targetPortal,
               selectedContestId,
               selectedPhotoId,
-              selectedAuthorName,
               selectedArticleId
             );
             window.history.replaceState(null, '', targetHash);
@@ -562,22 +561,7 @@ function ProjectPortal() {
         onGoContests={goContests}
         onSelectPhoto={handleOpenPhotoDetail}
         onOpenAuth={handleOpenAuth}
-        onOpenAuthorProfile={handleOpenAuthorProfile}
         onOpenWinningPhotos={handleOpenWinningPhotos}
-      />
-    );
-  }
-
-  if (activePortal === 'AUTHOR_PROFILE') {
-    return (
-      <AuthorProfilePage
-        authorName={selectedAuthorName}
-        onGoHome={goHome}
-        onGoContests={goContests}
-        onSelectContest={handleOpenContestDetail}
-        onSelectPhoto={handleOpenPhotoDetail}
-        onOpenAuth={handleOpenAuth}
-        onSelectPortal={setActivePortal}
       />
     );
   }
@@ -625,7 +609,6 @@ function ProjectPortal() {
         onGoHome={goHome}
         onSelectPortal={setActivePortal}
         onOpenAuth={handleOpenAuth}
-        onOpenAuthorProfile={handleOpenAuthorProfile}
         onOpenPhotoDetail={handleOpenPhotoDetail}
         onOpenContestDetail={handleOpenContestDetail}
       />
@@ -687,6 +670,19 @@ function ProjectPortal() {
     return (
       <EventsPage
         onGoHome={goHome}
+        onSelectEvent={handleOpenEventDetail}
+        onSelectPortal={setActivePortal}
+        onOpenAuth={handleOpenAuth}
+      />
+    );
+  }
+
+  if (activePortal === 'EVENT_DETAIL') {
+    return (
+      <EventDetailPage
+        eventId={selectedEventId}
+        onGoHome={goHome}
+        onGoEvents={() => setActivePortal('EVENTS')}
         onSelectPortal={setActivePortal}
         onOpenAuth={handleOpenAuth}
       />
@@ -721,7 +717,6 @@ function ProjectPortal() {
             onOpenContestDetail={handleOpenContestDetail}
             onOpenPhotoDetail={handleOpenPhotoDetail}
             onOpenArticleDetail={handleOpenArticleDetail}
-            onOpenAuthorProfile={handleOpenAuthorProfile}
             onViewAllArticles={handleViewAllArticles}
           />
         )}

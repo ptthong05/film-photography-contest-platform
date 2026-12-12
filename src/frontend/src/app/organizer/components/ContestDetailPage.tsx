@@ -56,7 +56,6 @@ import {
 } from "../../../services/contestSyncService";
 import {
   publishContestResultsToAllPlatforms,
-  unpublishContestFromAllPlatforms,
 } from "../../../services/publishedAwardService";
 import type { Contest, Prize } from "../../../types/contest";
 import type { Judge } from "../../../types/organizerUser";
@@ -319,20 +318,6 @@ export function ContestDetailPage({ contestId, onBack }: ContestDetailPageProps)
     window.dispatchEvent(new Event("storage"));
 
     showToast('Đã công bố kết quả cuộc thi! Bảng xếp hạng và Kho lưu trữ số đã được cập nhật thành công (Top 1 đến Top 4).', 'success');
-  };
-
-  const handleUnpublishResults = () => {
-    if (!contest) return;
-    unpublishContestFromAllPlatforms(contest.id, contest.name);
-    updateDraft({ resultsPublished: false, lifecycleStatus: 'ONGOING' });
-    saveContestSettings(contest.id, {
-      ...(draft ?? makeInitialSettings(contest, judges.data ?? [])),
-      resultsPublished: false,
-      lifecycleStatus: 'ONGOING',
-    });
-    setContestTimeSimulation(contest.id, 'DEFAULT');
-    setSimState('DEFAULT');
-    showToast('Đã thu hồi công bố kết quả cuộc thi.', 'info');
   };
 
   const toggleJudge = (judgeId: string) => {
@@ -776,14 +761,10 @@ export function ContestDetailPage({ contestId, onBack }: ContestDetailPageProps)
 
               <div className="flex items-center gap-2">
                 {isPublished ? (
-                  <button
-                    type="button"
-                    onClick={handleUnpublishResults}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 cursor-pointer transition active:scale-95 shadow-xs"
-                  >
-                    <XCircle size={14} />
-                    <span>Thu hồi công bố kết quả</span>
-                  </button>
+                  <span className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-1.5 text-xs font-bold text-emerald-700 shadow-xs">
+                    <CheckCircle2 size={14} />
+                    <span>Đã công bố</span>
+                  </span>
                 ) : (
                   <button
                     type="button"

@@ -18,7 +18,7 @@ import { OrganizerPageHeader } from "./OrganizerPageHeader";
 import { OrganizerJudgeDetailPage } from "./OrganizerJudgeDetailPage";
 
 type StatusFilter = "ALL" | AccountStatus;
-const PAGE_SIZE_OPTIONS = [10, 20, 50];
+const PAGE_SIZE_OPTIONS = [15, 30, 50];
 const FILTERS: { id: StatusFilter; label: string }[] = [
   { id: "ALL", label: "Tất cả" },
   { id: "ACTIVE", label: "Đang hoạt động" },
@@ -31,7 +31,7 @@ export function JudgesView({ onNavigate }: OrganizerViewProps) {
   const [expertiseFilter, setExpertiseFilter] = useState("ALL");
   const [keyword, setKeyword] = useState("");
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [pageSize, setPageSize] = useState(15);
   const [selectedJudge, setSelectedJudge] = useState<Judge | null>(null);
   const [localJudges, setLocalJudges] = useState(readOrganizerOnlyJudges);
   const fetchJudges = useCallback(() => organizerUserService.getJudges(), [version]);

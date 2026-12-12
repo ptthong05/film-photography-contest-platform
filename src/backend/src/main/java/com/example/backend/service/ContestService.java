@@ -53,13 +53,13 @@ public class ContestService {
         List<Contest> contests;
 
         if (keyword != null && !keyword.trim().isEmpty()) {
-            contests = contestRepository.findByTitleContainingIgnoreCase(keyword.trim());
+            contests = contestRepository.findByTitleContainingIgnoreCaseOrderByIdDesc(keyword.trim());
         } else if (status != null) {
-            contests = contestRepository.findByStatusOrderByStartDateAsc(status);
+            contests = contestRepository.findByStatusOrderByIdDesc(status);
         } else if (categoryId != null) {
-            contests = contestRepository.findByCategoryId(categoryId);
+            contests = contestRepository.findByCategoryIdOrderByIdDesc(categoryId);
         } else {
-            contests = contestRepository.findAll();
+            contests = contestRepository.findAllByOrderByIdDesc();
         }
 
         return contests.stream()

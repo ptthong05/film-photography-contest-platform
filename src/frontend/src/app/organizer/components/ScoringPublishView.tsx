@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { CheckCircle2, Clock, FileImage, Megaphone, RefreshCw, RotateCcw, Search, Trophy, X } from "lucide-react";
+import { CheckCircle2, Clock, FileImage, Megaphone, RefreshCw, Search, Trophy, X } from "lucide-react";
 import { StateMessage } from "../../../components/StateMessage";
 import { Toast, type ToastNotice } from "../../../components/Toast";
+import { DEFAULT_PAGE_SIZE, Pagination, paginateItems } from "../../../components/Pagination";
 import { useFetch } from "../../../hooks/useFetch";
 import { organizerJudgingService } from "../../../services/organizerJudgingService";
 import type { ContestScoring, ScoringEntry } from "../../../types/judgingAdmin";
@@ -21,6 +22,8 @@ export function ScoringPublishView() {
   const [selectedContestId, setSelectedContestId] = useState<string>("ALL");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("ALL");
   const [keyword, setKeyword] = useState("");
+  const [page, setPage] = useState(1);
+  const [confirmPublish, setConfirmPublish] = useState(false);
   const [isWorking, setIsWorking] = useState(false);
   const [scoringError, setScoringError] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastNotice | null>(null);
@@ -86,6 +89,20 @@ export function ScoringPublishView() {
     return !query || `${item.submission.title} ${item.submission.code} ${item.authorName ?? ""} ${item.contestTitle}`.toLowerCase().includes(query);
   });
 
+  useEffect(() => {
+    setPage(1);
+  }, [selectedContestId, statusFilter, keyword, items.length]);
+
+  useEffect(() => {
+    setConfirmPublish(false);
+  }, [selectedContestId]);
+
+  const {
+    currentPage,
+    pageCount,
+    pageItems: pagedItems,
+  } = paginateItems(filteredItems, page, DEFAULT_PAGE_SIZE);
+
   const target = selectedContestId === "ALL" ? items : items.filter((item) => item.contestId === selectedContestId);
   const evaluated = target.filter((item) => item.averageScore !== null);
   const maxScore = evaluated.length ? Math.max(...evaluated.map((item) => item.averageScore ?? 0)) : 0;
@@ -93,11 +110,11 @@ export function ScoringPublishView() {
 
   const publish = async () => {
     if (!selectedScoring) return;
-    if (!window.confirm(`Công bố điểm cuộc thi "${selectedScoring.contestTitle}" với ${evaluated.length} bài đã chấm? Kết quả và giải thưởng sẽ được công bố công khai cho Thí sinh & Giám khảo, và 4 giải đầu (Giải 1, Giải 2, Giải 3, Giải 4) sẽ được lưu vào Kho dữ liệu.`)) return;
     setIsWorking(true);
     try {
       const scoring = await organizerJudgingService.publish(selectedScoring.contestId, []);
       setScorings((current) => ({ ...current, [scoring.contestId]: scoring }));
+      setConfirmPublish(false);
       window.dispatchEvent(new Event("filmcontest:published-results-updated"));
       window.dispatchEvent(new Event("filmcontest:submissions-updated"));
       showToast("Đã công bố điểm cho Thí sinh & Giám khảo và lưu vào Kho dữ liệu", "success");
@@ -108,31 +125,33 @@ export function ScoringPublishView() {
     }
   };
 
-  const unpublish = async () => {
-    if (!selectedScoring) return;
-    if (!window.confirm("Rút lại công bố? Thí sinh sẽ không còn thấy kết quả và giám khảo được chấm tiếp.")) return;
-    setIsWorking(true);
-    try {
-      await organizerJudgingService.unpublish(selectedScoring.contestId);
-      await loadScoring(selectedScoring.contestId);
-      window.dispatchEvent(new Event("filmcontest:published-results-updated"));
-      window.dispatchEvent(new Event("filmcontest:submissions-updated"));
-      showToast("Đã rút lại công bố điểm", "info");
-    } catch (err: unknown) {
-      showToast(errorMessage(err, "Không rút lại được công bố"), "error");
-    } finally {
-      setIsWorking(false);
-    }
-  };
-
   const headerAction = !selectedScoring ? (
     <span className="text-xs text-slate-500">Chọn một cuộc thi để công bố điểm</span>
   ) : selectedScoring.published ? (
-    <button type="button" disabled={isWorking} onClick={() => void unpublish()} className="inline-flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-bold text-rose-700 shadow-sm hover:bg-rose-100 disabled:opacity-50">
-      <RotateCcw size={15} /> Rút lại công bố
-    </button>
+    <span className="inline-flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-bold text-emerald-700 shadow-xs">
+      <CheckCircle2 size={15} /> Đã công bố
+    </span>
+  ) : confirmPublish ? (
+    <div className="flex flex-wrap items-center gap-2">
+      <button
+        type="button"
+        disabled={isWorking}
+        onClick={() => setConfirmPublish(false)}
+        className="cursor-pointer rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-600 transition hover:bg-slate-50 disabled:opacity-50"
+      >
+        Huỷ bỏ
+      </button>
+      <button
+        type="button"
+        disabled={isWorking}
+        onClick={() => void publish()}
+        className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 px-5 py-2.5 text-xs font-bold text-white shadow-md shadow-emerald-500/25 transition hover:from-emerald-600 hover:to-teal-700 active:scale-[0.98] disabled:opacity-50"
+      >
+        <CheckCircle2 size={15} /> {isWorking ? "Đang công bố..." : `Xác nhận công bố (${evaluated.length} bài)`}
+      </button>
+    </div>
   ) : (
-    <button type="button" disabled={isWorking || !evaluated.length} onClick={() => void publish()} className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-4 py-2.5 text-xs font-bold text-white shadow-md hover:from-blue-700 hover:to-indigo-700 disabled:opacity-50">
+    <button type="button" disabled={isWorking || !evaluated.length} onClick={() => setConfirmPublish(true)} className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-4 py-2.5 text-xs font-bold text-white shadow-md shadow-blue-500/20 transition hover:from-blue-700 hover:to-indigo-700 active:scale-[0.98] disabled:opacity-50">
       <Megaphone size={16} /> Công bố điểm cuộc thi này
     </button>
   );
@@ -145,6 +164,42 @@ export function ScoringPublishView() {
         description="Theo dõi điểm trung bình và nhận xét từ Giám khảo. Sau khi bấm Công bố điểm, kết quả xếp hạng được công bố tới Thí sinh & Giám khảo và 4 giải đầu (Giải 1–4) được lưu vào Kho dữ liệu."
         action={headerAction}
       />
+
+      {selectedScoring && confirmPublish && (
+        <div className="flex flex-col gap-3 rounded-2xl border border-emerald-200 bg-gradient-to-r from-emerald-50 via-teal-50/70 to-white p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-3">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-white shadow-xs">
+              <Megaphone size={18} />
+            </span>
+            <div>
+              <p className="text-sm font-bold text-emerald-950">
+                Xác nhận công bố điểm cuộc thi &ldquo;{selectedScoring.contestTitle}&rdquo;
+              </p>
+              <p className="mt-0.5 text-xs text-emerald-800">
+                Công bố công khai <strong>{evaluated.length} bài đã chấm</strong> tới Thí sinh &amp; Giám khảo, đồng thời lưu <strong>Top 1–4 (Giải 1, 2, 3, 4)</strong> vào Kho dữ liệu.
+              </p>
+            </div>
+          </div>
+          <div className="flex shrink-0 items-center gap-2 self-end sm:self-center">
+            <button
+              type="button"
+              disabled={isWorking}
+              onClick={() => setConfirmPublish(false)}
+              className="cursor-pointer rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50"
+            >
+              Huỷ
+            </button>
+            <button
+              type="button"
+              disabled={isWorking}
+              onClick={() => void publish()}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 px-5 py-2 text-xs font-bold text-white shadow-md shadow-emerald-600/20 transition hover:from-emerald-700 hover:to-teal-700 active:scale-[0.98] disabled:opacity-50"
+            >
+              <CheckCircle2 size={15} /> {isWorking ? "Đang công bố..." : "Xác nhận công bố ngay"}
+            </button>
+          </div>
+        </div>
+      )}
 
       {contestsQuery.isLoading && <StateMessage message="Đang tải cuộc thi và bảng điểm..." />}
       {(contestsQuery.error || scoringError) && <StateMessage message={contestsQuery.error ?? scoringError ?? "Không tải được dữ liệu."} isError />}
@@ -212,8 +267,9 @@ export function ScoringPublishView() {
         {filteredItems.length === 0 ? (
           <div className="p-12 text-center text-sm text-slate-500">Không có bài dự thi nào phù hợp với bộ lọc.</div>
         ) : (
-          <div className="divide-y divide-slate-100">
-            {filteredItems.map((item) => {
+          <div>
+            <div className="divide-y divide-slate-100">
+              {pagedItems.map((item) => {
               const rowKey = `${item.contestId}-${item.submission.id}`;
               return (
                 <article key={rowKey} className="p-5 transition hover:bg-slate-50/60">
@@ -229,7 +285,7 @@ export function ScoringPublishView() {
                           {item.submission.category && <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-blue-700">{item.submission.category}</span>}
                         </div>
                         <p className="mt-1 text-xs text-slate-500">
-                          Thí sinh: <strong className="text-slate-700">{item.authorName ?? "—"}</strong> · Cuộc thi: <span className="font-semibold text-slate-800">{item.contestTitle}</span>{item.roundName ? ` · ${item.roundName}` : ""}
+                          Thí sinh: <strong className="text-slate-700">{item.authorName ?? "—"}</strong> · Cuộc thi: <span className="font-semibold text-slate-800">{item.contestTitle}</span>
                         </p>
                         <p className="mt-1 text-xs text-slate-500">Phiếu chính thức: <b>{item.finalizedCount}</b> / {item.assignedJudgeCount} giám khảo được phân công</p>
                       </div>
@@ -258,7 +314,7 @@ export function ScoringPublishView() {
                       <p className="text-[11px] font-bold uppercase tracking-wide text-blue-800">Điểm &amp; nhận xét của Giám khảo</p>
                       {item.judgeScores.map((score) => (
                         <div key={score.judgeId} className="text-xs text-slate-700">
-                          <p><b>{score.judgeName ?? "Giám khảo"}</b>: <b className="text-blue-700">{score.totalScore.toFixed(1)}</b>/10{score.recommendNextRound ? " · đề xuất vào vòng sau" : ""}</p>
+                          <p><b>{score.judgeName ?? "Giám khảo"}</b>: <b className="text-blue-700">{score.totalScore.toFixed(1)}</b>/10</p>
                           {score.comment && <p className="mt-0.5 italic text-slate-600">&ldquo;{score.comment}&rdquo;</p>}
                         </div>
                       ))}
@@ -267,6 +323,17 @@ export function ScoringPublishView() {
                 </article>
               );
             })}
+            </div>
+            <div className="border-t border-slate-100 px-4 py-3">
+              <Pagination
+                page={currentPage}
+                totalPages={pageCount}
+                totalItems={filteredItems.length}
+                pageSize={DEFAULT_PAGE_SIZE}
+                itemLabel="bài dự thi"
+                onChange={setPage}
+              />
+            </div>
           </div>
         )}
       </div>

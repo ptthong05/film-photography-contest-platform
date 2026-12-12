@@ -24,6 +24,8 @@ export interface ArticleItem {
   toc: TocItem[];
   contentHtml?: string;
   tags: string[];
+  status?: 'DRAFT' | 'PUBLISHED' | 'ARCHIVED';
+  authorUserId?: string | null;
 }
 
 export const ARTICLES_DATA: Record<string, ArticleItem> = {

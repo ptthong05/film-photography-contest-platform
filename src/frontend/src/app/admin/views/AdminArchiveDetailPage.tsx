@@ -18,7 +18,7 @@ export function AdminArchiveDetailPage({ item, onBack }: AdminArchiveDetailPageP
     ['Mã lưu trữ', item.id],
     ['Cuộc thi', item.contest],
     ['Năm tổ chức', String(item.year)],
-    ['Ngày trao giải (mẫu)', formatDate(item.awardedAt)],
+    ['Ngày trao giải', formatDate(item.awardedAt)],
     ['Film stock', meta.filmStock],
     ['ISO', String(meta.iso)],
     ['Máy ảnh (Camera)', meta.camera],
@@ -63,9 +63,8 @@ export function AdminArchiveDetailPage({ item, onBack }: AdminArchiveDetailPageP
         </div>
       </div>
 
-      {/* Banner thông báo */}
-      <div className="rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-800">
-        Tác phẩm, giải thưởng và metadata bên dưới đều là dữ liệu minh họa từ kho lưu trữ số, chưa được xác nhận bởi hệ thống thật.
+      <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+        Thông tin tác phẩm, giải thưởng (Top 1–4) và thông số kỹ thuật phim được lưu trữ từ cơ sở dữ liệu sau khi Ban tổ chức công bố kết quả.
       </div>
 
       {/* Grid nội dung chi tiết */}
